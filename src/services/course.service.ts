@@ -6,7 +6,7 @@ import Course from "../models/course.model.js";
 import Enrollment, { type EnrollmentDoc } from "../models/enrollment.model.js";
 import User, { hashToken } from "../models/user.model.js";
 import { fingerprint } from "./crypto.service.js";
-import { sendCourseAccess, sendRealtorJoined } from "./email.service.js";
+import { sendCourseAccess, sendCourseReceipt, sendRealtorJoined } from "./email.service.js";
 import type { FlwTransaction } from "./flutterwave.service.js";
 import { incentiveFor, startIncentive } from "./incentive.service.js";
 import { referrerFor } from "./referral.service.js";
@@ -142,14 +142,22 @@ export const creditEnrollment = async (
         console.error(`Incentive for ${claimed.reference} did not start:`, error),
       );
 
-    sendCourseAccess(claimed.email, {
+    const brief = {
       name: claimed.fullname,
       reference: claimed.reference,
       amount: claimed.amount,
       channel: claimed.channel,
       url: courseLink(access),
-    });
-    if (claimed.registeredUser) await openDashboard(claimed.registeredUser);
+    };
+
+    if (claimed.registeredUser) {
+      sendCourseReceipt(claimed.email, {
+        ...brief,
+        user: claimed.registeredUser,
+        paidAt: claimed.paidAt ?? new Date(),
+      });
+      await openDashboard(claimed.registeredUser);
+    } else sendCourseAccess(claimed.email, brief);
   }
 
   const settled = claimed ?? (await Enrollment.findById(enrollment._id)) ?? enrollment;
