@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 
 import { Schema, model, type HydratedDocument, type Types } from "mongoose";
 
+import type { WalletBalance } from "../services/planbok.service.js";
+
 /** A realtor's Planbok wallet (BSC, EOA) under organization custody. */
 export type WalletStatus = "pending" | "active";
 
@@ -72,6 +74,15 @@ export const publicWallet = (wallet: WalletDoc) => ({
   blockchain: wallet.blockchain,
   status: wallet.status,
   activatedAt: wallet.activatedAt,
+});
+
+/** A balance as the realtor and admin see it: Planbok's token id is what a transfer targets, so it stays here. */
+export const publicBalance = ({ amount, symbol, name, decimals, standard }: WalletBalance) => ({
+  amount,
+  symbol,
+  name,
+  decimals,
+  standard,
 });
 
 const Wallet = model<IWallet>("Wallet", walletSchema);

@@ -251,18 +251,92 @@ export const createWallet = async (
 
 interface PlanbokTokenBalance {
   amount: string;
-  token: { name: string; symbol: string; decimals: number; standard: string };
+  token: { id: string; name: string; symbol: string; decimals: number; standard: string };
+}
+
+export interface WalletBalance {
+  tokenId: string;
+  amount: string;
+  symbol: string;
+  name: string;
+  decimals: number;
+  standard: string;
 }
 
 // `amount` is a decimal string in token units and stays one: 18 decimals overflow a number.
-export const getWalletBalances = async (walletId: string) => {
+export const getWalletBalances = async (walletId: string): Promise<WalletBalance[]> => {
   const data: PlanbokTokenBalance[] = await planbok(`/wallets/${walletId}/balances?limit=50`);
 
   return data.map(({ amount, token }) => ({
+    tokenId: token.id,
     amount,
     symbol: token.symbol,
     name: token.name,
     decimals: token.decimals,
     standard: token.standard,
   }));
+};
+
+interface FeeTier {
+  /** Base units of the native coin. */
+  estimatedFee: string;
+  currency: string;
+}
+
+/** The medium tier, the level every transfer is sent at. */
+export const estimateTransferFee = async (
+  walletId: string,
+  tokenId: string,
+  destinationAddress: string,
+  amount: string,
+): Promise<FeeTier> => {
+  const data: Record<"low" | "medium" | "high", FeeTier> = await planbok("/transactions/transfer/estimate-fee", "POST", {
+    walletId,
+    tokenId,
+    destinationAddress,
+    amounts: [amount],
+  });
+
+  return { estimatedFee: data.medium.estimatedFee, currency: data.medium.currency };
+};
+
+export interface PlanbokTokenTransfer {
+  id: string;
+  transactionHash?: string;
+  status: string;
+}
+
+export const transferTokens = async (
+  idempotencyKey: string,
+  walletId: string,
+  tokenId: string,
+  destinationAddress: string,
+  amount: string,
+  refId: string,
+): Promise<PlanbokTokenTransfer> => {
+  const { id, transactionHash, status } = await planbok("/organization/transactions/transfer", "POST", {
+    idempotencyKey,
+    encryptedOrganizationSecret: await encryptedSecret("sign"),
+    walletId,
+    tokenId,
+    destinationAddress,
+    amounts: [amount],
+    feeLevel: "medium",
+    refId,
+  });
+
+  return { id, transactionHash, status };
+};
+
+/** The live reply carries no explorer link (the docs show one), so the caller builds it from the chain and hash. */
+export interface PlanbokChainTransaction {
+  status: string;
+  txHash?: string;
+  blockchain: string;
+}
+
+export const getTransaction = async (id: string): Promise<PlanbokChainTransaction> => {
+  const { status, txHash, blockchain } = await planbok(`/transactions/${id}`);
+
+  return { status, txHash, blockchain };
 };

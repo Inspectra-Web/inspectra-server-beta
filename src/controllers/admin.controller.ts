@@ -37,7 +37,7 @@ import VirtualAccount, {
   publicVirtualAccount,
   type AccountStatus,
 } from "../models/virtualAccount.model.js";
-import Wallet, { publicWallet, type WalletStatus } from "../models/wallet.model.js";
+import Wallet, { publicBalance, publicWallet, type WalletStatus } from "../models/wallet.model.js";
 import {
   requestRef,
   sendAccountStatus,
@@ -1324,7 +1324,7 @@ export const getRealtorWalletBalances = async (req: Request, res: Response): Pro
   const wallet = await Wallet.findOne({ user: realtor._id });
 
   const balances =
-    wallet?.status === "active" && wallet.planbokId ? await getWalletBalances(wallet.planbokId) : null;
+    wallet?.status === "active" && wallet.planbokId ? (await getWalletBalances(wallet.planbokId)).map(publicBalance) : null;
 
   res.status(200).json({ status: "success", data: { balances } });
 };
