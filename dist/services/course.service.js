@@ -5,7 +5,7 @@ import Course from "../models/course.model.js";
 import Enrollment from "../models/enrollment.model.js";
 import User, { hashToken } from "../models/user.model.js";
 import { fingerprint } from "./crypto.service.js";
-import { sendCourseAccess, sendRealtorJoined } from "./email.service.js";
+import { sendCourseAccess, sendCourseReceipt, sendRealtorJoined } from "./email.service.js";
 import { incentiveFor, startIncentive } from "./incentive.service.js";
 import { referrerFor } from "./referral.service.js";
 /**
@@ -107,15 +107,23 @@ export const creditEnrollment = async (enrollment, flw) => {
         // Not awaited: the realtor's access never waits on LambaCard's transfer.
         if (claimed.incentive)
             startIncentive(claimed._id).catch((error) => console.error(`Incentive for ${claimed.reference} did not start:`, error));
-        sendCourseAccess(claimed.email, {
+        const brief = {
             name: claimed.fullname,
             reference: claimed.reference,
             amount: claimed.amount,
             channel: claimed.channel,
             url: courseLink(access),
-        });
-        if (claimed.registeredUser)
+        };
+        if (claimed.registeredUser) {
+            sendCourseReceipt(claimed.email, {
+                ...brief,
+                user: claimed.registeredUser,
+                paidAt: claimed.paidAt ?? new Date(),
+            });
             await openDashboard(claimed.registeredUser);
+        }
+        else
+            sendCourseAccess(claimed.email, brief);
     }
     const settled = claimed ?? (await Enrollment.findById(enrollment._id)) ?? enrollment;
     return { enrollment: settled, access };

@@ -3,8 +3,10 @@ import envConfig from "../config/env.config.js";
 import AppError from "../error/app.error.js";
 import Enrollment, { toTokenAmount, } from "../models/enrollment.model.js";
 import Identity from "../models/identity.model.js";
-import Wallet, { publicWallet } from "../models/wallet.model.js";
-import { createWallet, getWalletBalances } from "../services/planbok.service.js";
+import Wallet, { publicBalance, publicWallet } from "../models/wallet.model.js";
+import WalletTransfer, { publicTransfer } from "../models/walletTransfer.model.js";
+import { announceTransfer, explorerLink, refreshTransfer, settle } from "../services/wallet.service.js";
+import { createWallet, estimateTransferFee, getWalletBalances, PlanbokRefused, transferTokens, } from "../services/planbok.service.js";
 import { getPrices } from "../services/price.service.js";
 import { ensureReferralCode } from "../services/referral.service.js";
 const NOT_CREATED = "We could not create your wallet. Try again later.";
@@ -19,8 +21,114 @@ export const getTokenPrices = async (_req, res) => {
 // Apart from getMyWallet, so a Planbok outage fails the balance and not the address.
 export const getMyWalletBalances = async (req, res) => {
     const wallet = await Wallet.findOne({ user: req.user._id });
-    const balances = wallet?.status === "active" && wallet.planbokId ? await getWalletBalances(wallet.planbokId) : null;
+    const balances = wallet?.status === "active" && wallet.planbokId ? (await getWalletBalances(wallet.planbokId)).map(publicBalance) : null;
     res.status(200).json({ status: "success", data: { balances } });
+};
+/* Token transfers ---------------------------------------------------- */
+const toUnits = (amount, decimals) => {
+    const [whole = "0", fraction = ""] = amount.split(".");
+    return BigInt(whole + fraction.padEnd(decimals, "0"));
+};
+const fromUnits = (units, decimals) => {
+    if (decimals === 0)
+        return units.toString();
+    const digits = units.toString().padStart(decimals + 1, "0");
+    const fraction = digits.slice(-decimals).replace(/0+$/, "");
+    const whole = digits.slice(0, -decimals);
+    return fraction ? `${whole}.${fraction}` : whole;
+};
+/**
+ * Everything a transfer is checked against, read fresh from Planbok: the token is found by
+ * symbol in the realtor's own balances, so a token id never comes from the request.
+ */
+const prepareTransfer = async (userId, { symbol, amount, destinationAddress }) => {
+    const wallet = await Wallet.findOne({ user: userId, status: "active" });
+    if (!wallet?.planbokId)
+        throw new AppError("Create your wallet before sending tokens.", 403);
+    if (destinationAddress.toLowerCase() === wallet.address.toLowerCase())
+        throw new AppError("This is your own wallet address.", 400);
+    const balances = await getWalletBalances(wallet.planbokId);
+    const token = balances.find((balance) => balance.symbol === symbol);
+    if (!token)
+        throw new AppError(`There is no ${symbol} in your wallet.`, 400);
+    if ((amount.split(".")[1]?.length ?? 0) > token.decimals)
+        throw new AppError(`${symbol} goes to ${token.decimals} decimal places at most.`, 400);
+    const units = toUnits(amount, token.decimals);
+    if (units === 0n)
+        throw new AppError("Enter an amount above zero.", 400);
+    const held = toUnits(token.amount, token.decimals);
+    if (units > held)
+        throw new AppError(`You have ${fromUnits(held, token.decimals)} ${symbol}.`, 400);
+    return { wallet, token, gas: balances.find((balance) => balance.standard === "native") };
+};
+/** For the realtor to see only: Planbok settles the network fee, so a send is never held back on it. */
+export const estimateMyTransferFee = async (req, res) => {
+    const input = req.body;
+    const { wallet, token, gas } = await prepareTransfer(req.user._id, input);
+    const estimate = await estimateTransferFee(wallet.planbokId, token.tokenId, input.destinationAddress, input.amount);
+    const fee = { fee: fromUnits(BigInt(estimate.estimatedFee), gas?.decimals ?? 18), symbol: estimate.currency };
+    res.status(200).json({ status: "success", data: { fee } });
+};
+/**
+ * One send per `requestKey`: a repeat of the same request returns the row it made rather
+ * than sending again. Only a definite refusal from Planbok marks it failed; a reply that
+ * never came leaves it sending, since the tokens may have gone. A refusal is not emailed:
+ * the realtor reads it on screen as it happens.
+ */
+export const sendMyTokens = async (req, res) => {
+    const me = req.user._id;
+    const input = req.body;
+    const repeat = await WalletTransfer.findOne({ user: me, requestKey: input.requestKey });
+    if (repeat) {
+        res.status(200).json({ status: "success", data: { transfer: publicTransfer(repeat) } });
+        return;
+    }
+    const { wallet, token } = await prepareTransfer(me, input);
+    const transfer = await WalletTransfer.create({
+        user: me,
+        wallet: wallet._id,
+        requestKey: input.requestKey,
+        symbol: token.symbol,
+        tokenId: token.tokenId,
+        amount: input.amount,
+        destinationAddress: input.destinationAddress,
+    });
+    try {
+        const sent = await transferTokens(transfer.idempotencyKey, wallet.planbokId, token.tokenId, input.destinationAddress, input.amount, `transfer-${transfer._id}`);
+        transfer.planbokId = sent.id;
+        transfer.txHash = sent.transactionHash;
+        transfer.explorerUrl = explorerLink(wallet.blockchain, sent.transactionHash);
+        settle(transfer, sent.status);
+        await transfer.save();
+        // A send that fails in this reply is shown on screen as it happens, so only a sent one is mailed.
+        if (transfer.status === "sent")
+            void announceTransfer(transfer);
+    }
+    catch (error) {
+        if (error instanceof PlanbokRefused) {
+            transfer.status = "failed";
+            transfer.failureReason = error.reason;
+            await transfer.save();
+            throw new AppError(`We could not send your ${token.symbol}. It is still in your wallet.`, 502);
+        }
+        if (!(error instanceof AppError))
+            console.error(`Transfer ${transfer._id} failed: ${error instanceof Error ? error.message : "unknown error"}`);
+        throw new AppError("We could not confirm your transfer. Check Recent transfers before sending again.", 502);
+    }
+    res.status(201).json({ status: "success", data: { transfer: publicTransfer(transfer) } });
+};
+const TRANSFERS_SHOWN = 20;
+/** No webhook tells us when a transfer lands, so the ones still on their way are asked about on read. */
+export const getMyTransfers = async (req, res) => {
+    const transfers = await WalletTransfer.find({ user: req.user._id })
+        .sort({ createdAt: -1, _id: -1 })
+        .limit(TRANSFERS_SHOWN);
+    await Promise.all(transfers
+        // A sent row with no link (made before links were built here) is asked once more.
+        .filter((transfer) => transfer.planbokId &&
+        (transfer.status === "sending" || (transfer.status === "sent" && !transfer.explorerUrl)))
+        .map(refreshTransfer));
+    res.status(200).json({ status: "success", data: { transfers: transfers.map(publicTransfer) } });
 };
 const PAID_STATUSES = ["paid", "completed"];
 const PAID = trusted({ $in: PAID_STATUSES });

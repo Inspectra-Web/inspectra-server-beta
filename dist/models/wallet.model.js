@@ -42,6 +42,14 @@ export const publicWallet = (wallet) => ({
     status: wallet.status,
     activatedAt: wallet.activatedAt,
 });
+/** A balance as the realtor and admin see it: Planbok's token id is what a transfer targets, so it stays here. */
+export const publicBalance = ({ amount, symbol, name, decimals, standard }) => ({
+    amount,
+    symbol,
+    name,
+    decimals,
+    standard,
+});
 const Wallet = model("Wallet", walletSchema);
 export default Wallet;
 //# sourceMappingURL=wallet.model.js.map

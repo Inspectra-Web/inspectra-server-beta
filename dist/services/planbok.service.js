@@ -131,11 +131,39 @@ export const createWallet = async (idempotencyKey, refId, name) => {
 export const getWalletBalances = async (walletId) => {
     const data = await planbok(`/wallets/${walletId}/balances?limit=50`);
     return data.map(({ amount, token }) => ({
+        tokenId: token.id,
         amount,
         symbol: token.symbol,
         name: token.name,
         decimals: token.decimals,
         standard: token.standard,
     }));
+};
+/** The medium tier, the level every transfer is sent at. */
+export const estimateTransferFee = async (walletId, tokenId, destinationAddress, amount) => {
+    const data = await planbok("/transactions/transfer/estimate-fee", "POST", {
+        walletId,
+        tokenId,
+        destinationAddress,
+        amounts: [amount],
+    });
+    return { estimatedFee: data.medium.estimatedFee, currency: data.medium.currency };
+};
+export const transferTokens = async (idempotencyKey, walletId, tokenId, destinationAddress, amount, refId) => {
+    const { id, transactionHash, status } = await planbok("/organization/transactions/transfer", "POST", {
+        idempotencyKey,
+        encryptedOrganizationSecret: await encryptedSecret("sign"),
+        walletId,
+        tokenId,
+        destinationAddress,
+        amounts: [amount],
+        feeLevel: "medium",
+        refId,
+    });
+    return { id, transactionHash, status };
+};
+export const getTransaction = async (id) => {
+    const { status, txHash, blockchain } = await planbok(`/transactions/${id}`);
+    return { status, txHash, blockchain };
 };
 //# sourceMappingURL=planbok.service.js.map

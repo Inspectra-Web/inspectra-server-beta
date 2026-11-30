@@ -6,7 +6,7 @@ import Enrollment, { INSPECTRA_SHARE, LEGACY_PAYOUT, PLANBOK_TRANSFER_FEE, toTok
 import Wallet from "../models/wallet.model.js";
 import { createTransfer, getTransfer, getTransferFee, TransferRejected, } from "./flutterwave.service.js";
 import User from "../models/user.model.js";
-import { sendReferralReward, sendTokenReward } from "./email.service.js";
+import { sendReferralReward, sendRewardDelayed, sendRewardHeld, sendTokenReward, } from "./email.service.js";
 import { createPurchase, getPurchase } from "./lambacard.service.js";
 import { findTransfer, getBalance, PlanbokRefused, toKobo, transfer } from "./planbok.service.js";
 /**
@@ -444,13 +444,30 @@ export const settlePurchase = async (purchase) => {
         const rejected = await Enrollment.findOneAndUpdate(open, {
             $set: { "incentive.status": "rejected", "incentive.purchase.status": status },
         });
-        if (rejected)
+        if (rejected) {
             console.error(`Incentive purchase ${purchase.id} rejected by LambaCard: settle it with them.`);
+            reportHold(rejected, purchase.id, "rejected");
+        }
         return;
     }
     const moved = await Enrollment.findOneAndUpdate({ ...open, "incentive.purchase.status": trusted({ $ne: status }) }, { $set: { "incentive.purchase.status": status } });
-    if (moved && status === "RECONCILIATION_REQUIRED")
+    if (moved && status === "RECONCILIATION_REQUIRED") {
         console.error(`Incentive purchase ${purchase.id} needs reconciliation at LambaCard.`);
+        reportHold(moved, purchase.id, "reconciliation");
+    }
+};
+/** The realtor hears their reward is late, the admins hear why. Once per stall: both callers hold a claim. */
+const reportHold = (row, purchaseId, hold) => {
+    const brief = {
+        name: row.fullname,
+        email: row.email,
+        reference: row.reference,
+        purchaseId,
+        amount: row.amount,
+        paidAt: row.paidAt,
+    };
+    sendRewardDelayed(row.email, brief);
+    sendRewardHeld(brief, hold);
 };
 /** Tells the referrer their share of a referred course has landed. */
 const notifyReferrer = async (delivered) => {

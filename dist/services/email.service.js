@@ -717,6 +717,48 @@ export const sendCourseAccess = (to, course) => notify(course.reference, () => s
         ],
     }),
 }));
+/**
+ * The receipt for a buyer with an account: paying opened their dashboard, so that is the
+ * news, not an unlock still to come. Sign-in still waits on the verification email, so an
+ * unconfirmed address is told so. The reward line is a promise the token email keeps.
+ */
+export const sendCourseReceipt = (to, course) => notify(course.reference, async () => {
+    const account = await User.findById(course.user).select("emailVerified");
+    const paidOn = new Intl.DateTimeFormat("en-NG", {
+        dateStyle: "long",
+        timeStyle: "short",
+        timeZone: "Africa/Lagos",
+    }).format(course.paidAt);
+    await sendEmail({
+        to,
+        subject: "Receipt for your INSPECTRA realtor course",
+        ...layout({
+            eyebrow: "Receipt",
+            preheader: `${naira.format(course.amount)} paid. Your realtor dashboard is open.`,
+            reason: "You're getting this because you paid for the INSPECTRA realtor course.",
+            blocks: [
+                heading(`Payment received, ${displayName(course.name).split(" ")[0]}`),
+                lead("Your course payment went through and your realtor dashboard is open. Thank you."),
+                slip({
+                    ref: course.reference,
+                    status: "Paid",
+                    tone: "verified",
+                    title: "Realtor course",
+                    lines: [paidOn],
+                }),
+                rows([
+                    ["Amount", naira.format(course.amount)],
+                    ["Paid by", channelName(course.channel || "card")],
+                ]),
+                lead("Your LBT token reward is on its way. We'll email you again when it lands in your wallet."),
+                button("Start the course", course.url),
+                ...(account && !account.emailVerified
+                    ? [note("Confirm your email with the link we sent you, then sign in to reach your dashboard.")]
+                    : []),
+            ],
+        }),
+    });
+});
 /** "25.000000000000000000" -> "25", "1.500000000000000000" -> "1.5". */
 /** "3565.726315789473684210" -> "3,565.726315": grouped, cut (not rounded) at six decimals, like the wallet page. */
 const tokenAmount = (tokens) => {
@@ -751,6 +793,86 @@ export const sendTokenReward = (to, reward) => notify(reward.reference, () => se
         ],
     }),
 }));
+const coursePaid = (reward) => {
+    const on = reward.paidAt
+        ? ` on ${new Intl.DateTimeFormat("en-NG", { dateStyle: "long", timeZone: "Africa/Lagos" }).format(reward.paidAt)}`
+        : "";
+    return [`Course paid: ${naira.format(reward.amount)}${on}`];
+};
+/**
+ * To the realtor, when their reward stalls at LambaCard. Without it the only sign is a
+ * reward email that never comes. It promises nothing about timing, only that the next
+ * email is the one saying it landed.
+ */
+export const sendRewardDelayed = (to, reward) => notify(reward.reference, () => sendEmail({
+    to,
+    subject: "Your LBT reward is delayed",
+    ...layout({
+        eyebrow: "Course reward",
+        preheader: "The INSPECTRA team is on it. You don't need to do anything.",
+        reason: "You're getting this because you paid for the INSPECTRA realtor course.",
+        blocks: [
+            heading(`Your reward is delayed, ${displayName(reward.name).split(" ")[0]}`),
+            lead("We couldn't send the LBT tokens from your realtor course to your wallet just yet. The INSPECTRA team is working on it, and you don't need to do anything."),
+            slip({
+                ref: reward.reference,
+                status: "Delayed",
+                tone: "pending",
+                title: "LBT course reward",
+                lines: coursePaid(reward),
+            }),
+            note("We'll email you as soon as the tokens land in your wallet."),
+            button("View your wallet", `${envConfig.CLIENT_URL}/realtor/wallet`),
+        ],
+    }),
+}));
+const HOLDS = {
+    rejected: {
+        subject: "A token reward failed",
+        heading: "A token reward failed",
+        lead: "This realtor's course reward did not go through, and it will not retry by itself. The money for it has already been sent, so it needs following up by hand. The realtor has been told their reward is delayed.",
+        status: "Failed",
+    },
+    reconciliation: {
+        subject: "A token reward is stuck",
+        heading: "A token reward is stuck",
+        lead: "This realtor's course reward has not gone through yet. It may still complete by itself, and we check again every 15 minutes. If it is still stuck tomorrow, follow it up by hand. The realtor has been told their reward is delayed.",
+        status: "Stuck",
+    },
+};
+/** To every admin, when a reward stalls. Plain words, no provider names or provider states. */
+export const sendRewardHeld = (reward, hold) => notify(reward.reference, async () => {
+    const to = await adminEmails();
+    if (!to.length)
+        return;
+    const copy = HOLDS[hold];
+    await sendEmail({
+        to,
+        subject: `${copy.subject}: ${displayName(reward.name)}`,
+        ...layout({
+            eyebrow: "Course reward",
+            preheader: `${displayName(reward.name)}, ${reward.reference}. ${copy.status}.`,
+            reason: "You're getting this because you are an INSPECTRA admin.",
+            blocks: [
+                heading(copy.heading),
+                lead(copy.lead),
+                slip({
+                    ref: reward.reference,
+                    status: copy.status,
+                    tone: "disputed",
+                    title: "LBT course reward",
+                    lines: coursePaid(reward),
+                }),
+                rows([
+                    ["Realtor", displayName(reward.name)],
+                    ["Email", reward.email],
+                    ["Purchase ID", reward.purchaseId],
+                ]),
+                button("View enrollments", `${envConfig.CLIENT_URL}/admin/course/enrollments`),
+            ],
+        }),
+    });
+});
 /** To the referrer, once the tokens from a course they referred are on chain. */
 export const sendReferralReward = (to, reward) => notify(`${reward.reference} referral`, () => sendEmail({
     to,
@@ -774,6 +896,58 @@ export const sendReferralReward = (to, reward) => notify(`${reward.reference} re
         ],
     }),
 }));
+/** "0x1234567890abcdef...cdef" -> "0x1234...cdef", for the card. The full address is in the rows. */
+const shortAddress = (address) => address.length > 14 ? `${address.slice(0, 6)}...${address.slice(-4)}` : address;
+/**
+ * To the realtor, once tokens they sent out have gone through or failed. A refusal at the
+ * moment of sending is read on screen and never mailed; this covers the ones that end later.
+ * "If this wasn't you" goes on a sent one only: that is the one where tokens left.
+ */
+export const sendTransferOutcome = (to, transfer) => {
+    const sent = transfer.outcome === "sent";
+    const amount = `${tokenAmount(transfer.amount)} ${transfer.symbol}`;
+    const on = new Intl.DateTimeFormat("en-NG", {
+        dateStyle: "long",
+        timeStyle: "short",
+        timeZone: "Africa/Lagos",
+    }).format(transfer.at);
+    notify(transfer.id, () => sendEmail({
+        to,
+        subject: sent ? `You sent ${amount}` : `Your ${amount} transfer didn't go through`,
+        ...layout({
+            eyebrow: "Wallet",
+            preheader: sent
+                ? `${amount} has left your wallet.`
+                : `Your ${transfer.symbol} is still in your wallet.`,
+            reason: "You're getting this because you sent tokens from your INSPECTRA wallet.",
+            blocks: [
+                heading(sent ? "Your transfer went through" : "Your transfer didn't go through"),
+                lead(sent
+                    ? `${amount} has left your INSPECTRA wallet and reached the address below.`
+                    : `We couldn't complete your transfer of ${amount}, so it is still in your wallet. You can try again from your wallet.`),
+                slip({
+                    ref: `TRF-${transfer.id.slice(-6).toUpperCase()}`,
+                    status: sent ? "Sent" : "Failed",
+                    tone: sent ? "verified" : "disputed",
+                    title: amount,
+                    lines: [`To ${shortAddress(transfer.destinationAddress)}`],
+                }),
+                rows([
+                    ["Amount", amount],
+                    ["To", transfer.destinationAddress],
+                    [sent ? "Sent" : "Tried", on],
+                ]),
+                button("View your wallet", `${envConfig.CLIENT_URL}/realtor/wallet`),
+                ...(sent && transfer.explorerUrl
+                    ? [note(`The transfer is public on BNB Smart Chain: ${transfer.explorerUrl}`)]
+                    : []),
+                ...(sent
+                    ? [note(`If you didn't make this transfer, change your password now and write to ${envConfig.SUPPORT_EMAIL}.`)]
+                    : []),
+            ],
+        }),
+    }));
+};
 /** To the realtor, once Planbok has opened the account. Sent once, not on a repeat open. */
 export const sendVirtualAccountOpened = (to, account) => notify(to, () => sendEmail({
     to,

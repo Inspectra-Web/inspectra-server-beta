@@ -10,7 +10,7 @@ import Payment from "../models/payment.model.js";
 import Subscription, { PLANS, isPaid, publicSubscription, } from "../models/subscription.model.js";
 import User, { personCard, publicUser } from "../models/user.model.js";
 import VirtualAccount, { publicVirtualAccount, } from "../models/virtualAccount.model.js";
-import Wallet, { publicWallet } from "../models/wallet.model.js";
+import Wallet, { publicBalance, publicWallet } from "../models/wallet.model.js";
 import { requestRef, sendAccountStatus, sendListingReviewed, } from "../services/email.service.js";
 import { decideDispute } from "../services/escrow.service.js";
 import { getBalance, getWalletBalances } from "../services/planbok.service.js";
@@ -943,7 +943,7 @@ export const getRealtorWalletBalances = async (req, res) => {
     if (!realtor || realtor.role !== "realtor")
         throw new AppError("No realtor with that id.", 404);
     const wallet = await Wallet.findOne({ user: realtor._id });
-    const balances = wallet?.status === "active" && wallet.planbokId ? await getWalletBalances(wallet.planbokId) : null;
+    const balances = wallet?.status === "active" && wallet.planbokId ? (await getWalletBalances(wallet.planbokId)).map(publicBalance) : null;
     res.status(200).json({ status: "success", data: { balances } });
 };
 const party = (person) => ({
