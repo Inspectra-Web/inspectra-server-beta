@@ -30,7 +30,6 @@ interface NewAccount {
   password: string;
   role: "seeker" | "realtor";
   phone?: string;
-  courseLocked?: boolean;
 }
 
 /**
@@ -45,9 +44,8 @@ export const createAccount = async (input: NewAccount) => {
 
   const profile = await ensureProfile(user);
 
-  // Ahead of the verification send: if that fails the account still exists. A realtor
-  // opened at the course checkout is announced when the course is finished instead.
-  if (user.role === "realtor" && !user.courseLocked)
+  // Ahead of the verification send: if that fails the account still exists.
+  if (user.role === "realtor")
     sendRealtorJoined({ id: String(user._id), name: user.fullname, email: user.email });
 
   return {
@@ -58,14 +56,12 @@ export const createAccount = async (input: NewAccount) => {
 };
 
 /**
- * A realtor account is opened by the invite the realtor course hands out, for the email
- * that bought it. The invite is claimed before the account is created, so two sign-ups
- * racing on one invite cannot both get through, and released again if the account then
- * fails (a taken email, say), so a mistake does not burn it.
+ * An old guest course buyer can still register with the invite the course handed out, for
+ * the email that bought it, so the enrollment is tied to the account. The invite is claimed
+ * before the account is created, so two sign-ups racing on one invite cannot both get
+ * through, and released again if the account then fails (a taken email, say).
  */
-const claimInvite = async (invite: string | undefined, email: string) => {
-  if (!invite) throw new AppError("Realtor accounts start with the realtor course.", 403);
-
+const claimInvite = async (invite: string, email: string) => {
   const enrollment = await enrollmentByInvite(invite);
 
   if (enrollment.email !== email)
@@ -86,7 +82,7 @@ const claimInvite = async (invite: string | undefined, email: string) => {
 export const register = async (req: Request, res: Response): Promise<void> => {
   const { fullname, email, password, role, invite }: RegisterInput = req.body;
 
-  const enrollment = role === "realtor" ? await claimInvite(invite, email) : null;
+  const enrollment = role === "realtor" && invite ? await claimInvite(invite, email) : null;
 
   let account: Awaited<ReturnType<typeof createAccount>>;
   try {

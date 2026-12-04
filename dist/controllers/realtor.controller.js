@@ -22,9 +22,8 @@ const publicRealtor = (row) => ({
  * profile so a realtor hidden from one cannot be reached through the other.
  */
 const vettedStages = [
-    // Suspended accounts stay off the public site whatever their checks say, and so does an
-    // account the course has not opened yet.
-    { $match: { role: "realtor", status: "active", courseLocked: { $ne: true } } },
+    // Suspended accounts stay off the public site whatever their checks say.
+    { $match: { role: "realtor", status: "active" } },
     {
         $lookup: { from: "profiles", localField: "_id", foreignField: "user", as: "profile" },
     },

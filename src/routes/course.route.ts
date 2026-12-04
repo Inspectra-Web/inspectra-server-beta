@@ -42,8 +42,7 @@ const lookupLimiter = rateLimit({
 });
 
 // Public, bar the signed-in pair: possession of the link or invite is the credential.
-// /me and /checkout use protect alone, not restrictTo("realtor"), which refuses the
-// course-locked realtors they exist for.
+// /me and /checkout use protect alone; the controllers check the role themselves.
 const router = Router();
 
 router.get("/", getCourse);

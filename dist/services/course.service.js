@@ -3,9 +3,9 @@ import envConfig from "../config/env.config.js";
 import AppError from "../error/app.error.js";
 import Course from "../models/course.model.js";
 import Enrollment from "../models/enrollment.model.js";
-import User, { hashToken } from "../models/user.model.js";
+import { hashToken } from "../models/user.model.js";
 import { fingerprint } from "./crypto.service.js";
-import { sendCourseAccess, sendCourseReceipt, sendRealtorJoined } from "./email.service.js";
+import { sendCourseAccess, sendCourseReceipt } from "./email.service.js";
 import { incentiveFor, startIncentive } from "./incentive.service.js";
 import { referrerFor } from "./referral.service.js";
 /**
@@ -60,18 +60,6 @@ export const enrollmentFor = async (flw) => {
     });
 };
 /**
- * Opens a course-locked realtor's dashboard. Paying is what opens it (since 2026-11-17);
- * finishing the course calls this too, for anyone who paid before that. Conditional on the
- * lock, so the admins hear a realtor joined exactly once, and an account that was never
- * locked (a realtor from before the course buying it) changes nothing and sends nothing.
- */
-export const openDashboard = async (userId) => {
-    const unlocked = await User.findOneAndUpdate({ _id: userId, courseLocked: true }, { $set: { courseLocked: false } }, { returnDocument: "after" });
-    if (unlocked)
-        sendRealtorJoined({ id: String(unlocked._id), name: unlocked.fullname, email: unlocked.email });
-    return !!unlocked;
-};
-/**
  * Turns a verified charge into a paid enrollment, exactly once.
  *
  * The same claim as a plan payment: a conditional update on `pending`, so whichever of
@@ -120,7 +108,6 @@ export const creditEnrollment = async (enrollment, flw) => {
                 user: claimed.registeredUser,
                 paidAt: claimed.paidAt ?? new Date(),
             });
-            await openDashboard(claimed.registeredUser);
         }
         else
             sendCourseAccess(claimed.email, brief);
@@ -147,7 +134,6 @@ export const completeEnrollment = async (enrollment) => {
     enrollment.completedAt ??= new Date();
     if (enrollment.registeredUser) {
         await enrollment.save({ validateModifiedOnly: true });
-        await openDashboard(enrollment.registeredUser);
         return null;
     }
     const invite = inviteFor(enrollment._id);

@@ -5,7 +5,7 @@ import Enrollment, { adminEnrollment, learnerEnrollment, } from "../models/enrol
 import User from "../models/user.model.js";
 import { createAccount } from "./auth.controller.js";
 import { MAX_VIDEO_BYTES, PART_SIZE, abortUpload, completeUpload, deleteVideoFile, partUrls, playbackUrl, r2Configured, startUpload, videoKeyFor, } from "../services/r2.service.js";
-import { accessFor, courseLink, creditEnrollment, enrollmentByAccess, enrollmentByInvite, enrollmentFor, openDashboard, theCourse, completeEnrollment, } from "../services/course.service.js";
+import { accessFor, courseLink, creditEnrollment, enrollmentByAccess, enrollmentByInvite, enrollmentFor, theCourse, completeEnrollment, } from "../services/course.service.js";
 import { sendCourseAccess, sendVerifyEmail } from "../services/email.service.js";
 import { rewardFromBalancePreview, sendRewardFromBalance } from "../services/incentive.service.js";
 import { referrerFor } from "../services/referral.service.js";
@@ -71,9 +71,9 @@ const openCheckout = (enrollment) => {
     });
 };
 /**
- * The checkout that opens the realtor account in the same submit, locked until the video
- * is finished. The account is saved before the checkout opens, so a checkout that fails
- * leaves an account that can sign in and pay from there.
+ * The checkout that opens the realtor account in the same submit. The account is open
+ * whether or not the payment goes through (realtors register free), and it is saved before
+ * the checkout opens, so a checkout that fails leaves an account that can pay from there.
  */
 export const joinCourse = async (req, res) => {
     const { fullname, email, phone, password, referralCode } = req.body;
@@ -91,7 +91,6 @@ export const joinCourse = async (req, res) => {
         password,
         phone,
         role: "realtor",
-        courseLocked: true,
     });
     await Enrollment.deleteMany({ email, status: "pending" });
     const enrollment = await Enrollment.create({
@@ -109,12 +108,10 @@ export const joinCourse = async (req, res) => {
     const link = await openCheckout(enrollment);
     res.status(201).json({ status: "success", data: { link, reference: enrollment.reference } });
 };
-/** A signed-in realtor whose console is still locked, paying from their account. */
+/** A signed-in realtor paying for the course from their account. */
 export const checkoutCourse = async (req, res) => {
     const user = req.user;
     const { referralCode } = req.body;
-    // Any realtor may buy it: one waiting on payment, or one whose dashboard was open before
-    // the course existed.
     if (user.role !== "realtor")
         throw new AppError("The realtor course opens realtor accounts. Use a different email.", 403);
     const course = await publishedCourse();
@@ -137,10 +134,6 @@ export const checkoutCourse = async (req, res) => {
 /**
  * The signed-in realtor's own enrollment: the latest one, paid ahead of pending. The
  * course link comes back only once it is paid for.
- *
- * A locked realtor who has paid is someone who paid before paying opened the dashboard;
- * this is the request their lock screen makes, so it opens it for them here.
- * `dashboardOpened` tells the browser to read the account again.
  */
 export const getMyEnrollment = async (req, res) => {
     const user = req.user;
@@ -148,13 +141,11 @@ export const getMyEnrollment = async (req, res) => {
     const enrollment = (await Enrollment.findOne({ ...mine, status: PAID }).sort({ createdAt: -1 })) ??
         (await Enrollment.findOne(mine).sort({ createdAt: -1 }));
     const paid = !!enrollment && enrollment.status !== "pending";
-    const dashboardOpened = paid && user.courseLocked ? await openDashboard(user._id) : false;
     res.status(200).json({
         status: "success",
         data: {
             enrollment: enrollment && learnerEnrollment(enrollment),
             access: paid ? accessFor(enrollment._id) : null,
-            dashboardOpened,
         },
     });
 };

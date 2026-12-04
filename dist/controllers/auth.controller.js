@@ -16,9 +16,8 @@ export const createAccount = async (input) => {
     const verifyToken = user.createEmailVerifyToken();
     await user.save();
     const profile = await ensureProfile(user);
-    // Ahead of the verification send: if that fails the account still exists. A realtor
-    // opened at the course checkout is announced when the course is finished instead.
-    if (user.role === "realtor" && !user.courseLocked)
+    // Ahead of the verification send: if that fails the account still exists.
+    if (user.role === "realtor")
         sendRealtorJoined({ id: String(user._id), name: user.fullname, email: user.email });
     return {
         user,
@@ -27,14 +26,12 @@ export const createAccount = async (input) => {
     };
 };
 /**
- * A realtor account is opened by the invite the realtor course hands out, for the email
- * that bought it. The invite is claimed before the account is created, so two sign-ups
- * racing on one invite cannot both get through, and released again if the account then
- * fails (a taken email, say), so a mistake does not burn it.
+ * An old guest course buyer can still register with the invite the course handed out, for
+ * the email that bought it, so the enrollment is tied to the account. The invite is claimed
+ * before the account is created, so two sign-ups racing on one invite cannot both get
+ * through, and released again if the account then fails (a taken email, say).
  */
 const claimInvite = async (invite, email) => {
-    if (!invite)
-        throw new AppError("Realtor accounts start with the realtor course.", 403);
     const enrollment = await enrollmentByInvite(invite);
     if (enrollment.email !== email)
         throw new AppError("Register with the email you enrolled in the course with.", 400);
@@ -45,7 +42,7 @@ const claimInvite = async (invite, email) => {
 };
 export const register = async (req, res) => {
     const { fullname, email, password, role, invite } = req.body;
-    const enrollment = role === "realtor" ? await claimInvite(invite, email) : null;
+    const enrollment = role === "realtor" && invite ? await claimInvite(invite, email) : null;
     let account;
     try {
         account = await createAccount({ fullname, email, password, role });

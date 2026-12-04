@@ -67,10 +67,6 @@ export const restrictTo = (...roles) => (req, _res, next) => {
         next(new AppError("You do not have permission to perform this action", 403));
         return;
     }
-    if (req.user.role === "realtor" && req.user.courseLocked) {
-        next(new AppError("Complete your course payment to open your dashboard.", 403));
-        return;
-    }
     next();
 };
 //# sourceMappingURL=auth.middleware.js.map

@@ -42,7 +42,6 @@ import {
   enrollmentByAccess,
   enrollmentByInvite,
   enrollmentFor,
-  openDashboard,
   theCourse,
   completeEnrollment,
 } from "../services/course.service.js";
@@ -147,9 +146,9 @@ const openCheckout = (enrollment: EnrollmentDoc): Promise<string> => {
 };
 
 /**
- * The checkout that opens the realtor account in the same submit, locked until the video
- * is finished. The account is saved before the checkout opens, so a checkout that fails
- * leaves an account that can sign in and pay from there.
+ * The checkout that opens the realtor account in the same submit. The account is open
+ * whether or not the payment goes through (realtors register free), and it is saved before
+ * the checkout opens, so a checkout that fails leaves an account that can pay from there.
  */
 export const joinCourse = async (req: Request, res: Response): Promise<void> => {
   const { fullname, email, phone, password, referralCode }: JoinCourseInput = req.body;
@@ -171,7 +170,6 @@ export const joinCourse = async (req: Request, res: Response): Promise<void> => 
     password,
     phone,
     role: "realtor",
-    courseLocked: true,
   });
 
   await Enrollment.deleteMany({ email, status: "pending" });
@@ -197,13 +195,11 @@ export const joinCourse = async (req: Request, res: Response): Promise<void> => 
   res.status(201).json({ status: "success", data: { link, reference: enrollment.reference } });
 };
 
-/** A signed-in realtor whose console is still locked, paying from their account. */
+/** A signed-in realtor paying for the course from their account. */
 export const checkoutCourse = async (req: Request, res: Response): Promise<void> => {
   const user = req.user!;
   const { referralCode }: CheckoutCourseInput = req.body;
 
-  // Any realtor may buy it: one waiting on payment, or one whose dashboard was open before
-  // the course existed.
   if (user.role !== "realtor")
     throw new AppError("The realtor course opens realtor accounts. Use a different email.", 403);
 
@@ -233,10 +229,6 @@ export const checkoutCourse = async (req: Request, res: Response): Promise<void>
 /**
  * The signed-in realtor's own enrollment: the latest one, paid ahead of pending. The
  * course link comes back only once it is paid for.
- *
- * A locked realtor who has paid is someone who paid before paying opened the dashboard;
- * this is the request their lock screen makes, so it opens it for them here.
- * `dashboardOpened` tells the browser to read the account again.
  */
 export const getMyEnrollment = async (req: Request, res: Response): Promise<void> => {
   const user = req.user!;
@@ -246,14 +238,12 @@ export const getMyEnrollment = async (req: Request, res: Response): Promise<void
     (await Enrollment.findOne(mine).sort({ createdAt: -1 }));
 
   const paid = !!enrollment && enrollment.status !== "pending";
-  const dashboardOpened = paid && user.courseLocked ? await openDashboard(user._id) : false;
 
   res.status(200).json({
     status: "success",
     data: {
       enrollment: enrollment && learnerEnrollment(enrollment),
       access: paid ? accessFor(enrollment._id) : null,
-      dashboardOpened,
     },
   });
 };

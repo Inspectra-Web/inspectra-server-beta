@@ -101,10 +101,5 @@ export const restrictTo =
       return;
     }
 
-    if (req.user.role === "realtor" && req.user.courseLocked) {
-      next(new AppError("Complete your course payment to open your dashboard.", 403));
-      return;
-    }
-
     next();
   };
