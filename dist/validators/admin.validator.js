@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { DOCUMENT_STATUSES, VERIFICATION_STATUSES, } from "../models/property.model.js";
 import { DISPUTE_OUTCOMES } from "../models/inspection.model.js";
+import { REVIEW_STATUSES } from "../models/profile.model.js";
 import { REQUEST_CITIES, REQUEST_INTENTS } from "../models/request.model.js";
 import { ACCOUNT_STATUSES } from "../models/virtualAccount.model.js";
 import { WALLET_STATUSES } from "../models/wallet.model.js";
@@ -35,6 +36,7 @@ export const listRealtorsSchema = z.object({
     certified: z.enum(["all", "yes", "no"]).default("all"),
     identity: z.enum(["all", "verified", "unverified"]).default("all"),
     status: z.enum(["all", "active", "suspended", "pending"]).default("all"),
+    review: z.enum(["all", ...REVIEW_STATUSES]).default("all"),
     page: z.coerce.number().int().min(1, "Page starts at 1").default(1),
     limit: z.coerce
         .number()
@@ -125,6 +127,19 @@ export const reviewListingSchema = z
             });
     });
 });
+const PROFILE_REASON_MAX = 1000;
+/** An admin's verdict on a realtor's profile. A rejection has to say what to change. */
+export const reviewProfileSchema = z.discriminatedUnion("decision", [
+    z.strictObject({ decision: z.literal("approve") }),
+    z.strictObject({
+        decision: z.literal("reject"),
+        reason: z
+            .string("Tell the realtor what to change")
+            .trim()
+            .min(1, "Tell the realtor what to change")
+            .max(PROFILE_REASON_MAX, `Keep the reason under ${PROFILE_REASON_MAX} characters`),
+    }),
+]);
 export const DISPUTE_STATES = ["open", "decided"];
 export const listDisputesSchema = z.object({
     q: z.string().trim().max(SEARCH_MAX, "Search is too long").default(""),

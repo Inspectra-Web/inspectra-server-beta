@@ -11,14 +11,14 @@ export class PlanbokRefused extends AppError {
         this.reason = reason;
     }
 }
-const planbok = async (path, method = "GET", body, apiKey = envConfig.PLANBOK_API_KEY) => {
+const planbok = async (path, method = "GET", body) => {
     // Logs carry the error message only: Planbok's replies and query strings hold customer data.
     const route = `Planbok ${method} ${path.split("?")[0]}`;
     const response = await fetch(`${envConfig.PLANBOK_BASE_URL}/v2${path}`, {
         method,
         headers: {
             "Content-Type": "application/json",
-            "PLANBOK-X-API-KEY": apiKey,
+            "PLANBOK-X-API-KEY": envConfig.PLANBOK_API_KEY,
         },
         body: body && JSON.stringify(body),
     }).catch((error) => {
@@ -62,16 +62,12 @@ export const createAccount = async (idempotencyKey, refId, name, holder) => {
         console.error(`Planbok did not open virtual account ${refId}.`);
     return data.created[0];
 };
-// This one owner's virtual account details are read with a separate Planbok API key.
-const SPECIAL_EMAIL = "devfranklinandrew@gmail.com";
-const accountKey = (email) => email.toLowerCase() === SPECIAL_EMAIL ? envConfig.PLANBOK_API_KEY_SPECIAL : envConfig.PLANBOK_API_KEY;
-export const findAccount = async (refId, email) => {
-    const data = await planbok(`/virtual-accounts?refId=${encodeURIComponent(refId)}`, "GET", undefined, accountKey(email));
+export const findAccount = async (refId) => {
+    const data = await planbok(`/virtual-accounts?refId=${encodeURIComponent(refId)}`);
     return data.items[0];
 };
-/** No email reads with the main key, which is the one our own incentive account is under. */
-export const getBalance = async (accountId, email = "") => {
-    const { balance } = await planbok(`/virtual-accounts/${accountId}/balance`, "GET", undefined, accountKey(email));
+export const getBalance = async (accountId) => {
+    const { balance } = await planbok(`/virtual-accounts/${accountId}/balance`);
     return { booked: toKobo(balance.bookedBalance), available: toKobo(balance.availableBalance) };
 };
 export const listBanks = async () => (await planbok("/virtual-accounts/banks?order=ASC")).banks;

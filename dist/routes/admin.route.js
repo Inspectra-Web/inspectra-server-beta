@@ -1,11 +1,11 @@
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
-import { adminLogin, decideDisputeHandler, getDispute, getAdminSession, getUser, getListing, listListings, getPayment, getRealtorVirtualAccount, getRealtorWallet, getRealtorWalletBalances, getRequest, getRequestDemand, listDisputes, listPayments, listRealtors, listRequests, listUsers, listVirtualAccounts, listWallets, reviewListing, setRealtorSubscription, updateUserStatus, } from "../controllers/admin.controller.js";
+import { adminLogin, decideDisputeHandler, getDispute, getAdminSession, getUser, getListing, listListings, getPayment, getRealtorVirtualAccount, getRealtorWallet, getRealtorWalletBalances, getRequest, getRequestDemand, listDisputes, listPayments, listRealtors, listRequests, listUsers, listVirtualAccounts, listWallets, reviewListing, reviewRealtorProfile, setRealtorSubscription, updateUserStatus, } from "../controllers/admin.controller.js";
 import { addLesson, cancelLessonUpload, completeLessonUpload, deleteLesson, getAdminCourse, getEnrollmentReward, listEnrollments, sendEnrollmentReward, reorderLessons, saveCourse, setCourseStatus, signLessonParts, startLessonUpload, updateLesson, } from "../controllers/course.controller.js";
 import AppError from "../error/app.error.js";
 import { protect, restrictTo } from "../middlewares/auth.middleware.js";
 import validate from "../middlewares/validate.middleware.js";
-import { decideDisputeSchema, reviewListingSchema, userStatusSchema, } from "../validators/admin.validator.js";
+import { decideDisputeSchema, reviewListingSchema, reviewProfileSchema, userStatusSchema, } from "../validators/admin.validator.js";
 import { loginSchema } from "../validators/auth.validator.js";
 import { cancelLessonUploadSchema, completeLessonUploadSchema, courseStatusSchema, lessonOrderSchema, saveLessonSchema, signLessonPartsSchema, startLessonUploadSchema, } from "../validators/course.validator.js";
 import { courseUpload } from "../services/upload.service.js";
@@ -48,6 +48,8 @@ router.patch("/users/:id/status", protect, restrictTo("admin"), validate(userSta
 // Granting a plan lives here rather than on the subscription router, which answers to
 // realtors only. Same reason the listing verdict sits on this one.
 router.patch("/realtors/:id/subscription", protect, restrictTo("admin"), validate(setSubscriptionSchema), setRealtorSubscription);
+// The verdict on a realtor's profile: only an approved one goes public or may list.
+router.patch("/realtors/:id/review", protect, restrictTo("admin"), validate(reviewProfileSchema), reviewRealtorProfile);
 // The realtor course. Literal paths, so they sit clear of every :id route above.
 router.get("/course", protect, restrictTo("admin"), getAdminCourse);
 // Multipart: the details as JSON in `course`, plus any new cover. Files reach Cloudinary

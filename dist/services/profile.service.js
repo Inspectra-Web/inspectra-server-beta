@@ -25,6 +25,23 @@ export const namesMatch = (record, fullname) => {
     const account = words(fullname);
     return record.length > 0 && record.every((name) => account.includes(name));
 };
+/**
+ * NIN against BVN. The surname must be equal; the given names may come in either order,
+ * because the two registries often store the same person's first and middle names swapped.
+ * When one record has no middle name, its first name only has to appear on the other.
+ * Spelling is still exact.
+ */
+export const sameLegalName = (a, b) => {
+    const surname = words(a.last).join(" ");
+    if (!surname || surname !== words(b.last).join(" "))
+        return false;
+    const given = (name) => words(`${name.first} ${name.middle}`).sort();
+    if (a.middle.trim() && b.middle.trim())
+        return given(a).join(" ") === given(b).join(" ");
+    const [shorter, longer] = a.middle.trim() ? [b, a] : [a, b];
+    const first = words(shorter.first);
+    return first.length > 0 && first.every((name) => given(longer).includes(name));
+};
 export const ensureProfile = async (user) => {
     const existing = await Profile.findOne({ user: user._id });
     if (existing)
@@ -60,9 +77,53 @@ export const ensureProfile = async (user) => {
  */
 export const listingEligibility = (user, profile, identity) => {
     const missing = profileGaps(user, profile);
+    // Only once the fields are in: until then the gaps above already say what to do.
+    if (!missing.length && profile.review.status !== "approved")
+        missing.push(APPROVAL);
     if (!identity?.verified)
         missing.push("a verified identity");
     return { ready: missing.length === 0, missing };
+};
+/** The listing gate's wording for the admin review, matched by the client's gate panel. */
+export const APPROVAL = "an approved profile";
+/** What buyers read on a public profile. Changing one after approval sends it back to review. */
+export const REVIEWED_FIELDS = [
+    "bio",
+    "agencyName",
+    "agencyAddress",
+];
+/**
+ * Where a realtor's review goes after a save or a photo change. A complete profile that
+ * is not under review is submitted (a rejected one included: saving is the resubmission);
+ * an approved one goes back to review only when its public content changed; a profile
+ * that is no longer complete falls back to incomplete. Null means no move.
+ */
+const nextReview = (current, complete, contentChanged) => {
+    if (!complete)
+        return current === "incomplete" ? null : "incomplete";
+    if (current === "incomplete" || current === "rejected")
+        return "pending";
+    if (current === "approved" && contentChanged)
+        return "pending";
+    return null;
+};
+/** Applies nextReview to a realtor's profile and returns the profile as it now stands. */
+export const syncReview = async (user, profile, contentChanged) => {
+    if (user.role !== "realtor")
+        return profile;
+    const status = nextReview(profile.review.status, profileGaps(user, profile).length === 0, contentChanged);
+    if (!status)
+        return profile;
+    const synced = await Profile.findOneAndUpdate(
+    // Conditional on the status read, so a verdict landing in between is not overwritten.
+    { _id: profile._id, "review.status": profile.review.status }, {
+        $set: {
+            "review.status": status,
+            "review.reason": "",
+            ...(status === "pending" && { "review.submittedAt": new Date() }),
+        },
+    }, { returnDocument: "after" });
+    return synced ?? (await Profile.findById(profile._id)) ?? profile;
 };
 /**
  * What a realtor's profile still lacks. It gates identity verification as well as
@@ -80,6 +141,8 @@ export const profileGaps = (user, profile) => {
         missing.push("your date of birth");
     if (!user.phone?.trim())
         missing.push("a phone number");
+    if (!profile.address.trim())
+        missing.push("your home address");
     if (!profile.city.trim())
         missing.push("your city");
     if (!profile.state.trim())

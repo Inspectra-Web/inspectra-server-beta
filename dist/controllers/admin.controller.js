@@ -11,9 +11,10 @@ import Subscription, { PLANS, isPaid, publicSubscription, } from "../models/subs
 import User, { personCard, publicUser } from "../models/user.model.js";
 import VirtualAccount, { publicVirtualAccount, } from "../models/virtualAccount.model.js";
 import Wallet, { publicBalance, publicWallet } from "../models/wallet.model.js";
-import { requestRef, sendAccountStatus, sendListingReviewed, } from "../services/email.service.js";
+import { requestRef, sendAccountStatus, sendListingReviewed, sendProfileApproved, sendProfileRejected, } from "../services/email.service.js";
 import { decideDispute } from "../services/escrow.service.js";
 import { getBalance, getWalletBalances } from "../services/planbok.service.js";
+import { profileGaps } from "../services/profile.service.js";
 import { entitlements, listingAllowance, periodFor, resolveSubscription, syncHiddenListings, } from "../services/subscription.service.js";
 import { sendAuthCookie } from "../services/token.service.js";
 import { listDisputesSchema, listListingsSchema, listRealtorsSchema, listRequestsSchema, listingIdSchema, requestIdSchema, listUsersSchema, listVirtualAccountsSchema, listWalletsSchema, userIdSchema, } from "../validators/admin.validator.js";
@@ -173,10 +174,11 @@ const realtorRow = (row) => ({
     agencyName: row.agencyName,
     certified: row.certified,
     identityVerified: row.identityVerified,
+    reviewStatus: row.reviewStatus,
     createdAt: row.createdAt,
 });
 export const listRealtors = async (req, res) => {
-    const { q, certified, identity, status, page, limit } = listRealtorsSchema.parse(req.query);
+    const { q, certified, identity, status, review, page, limit } = listRealtorsSchema.parse(req.query);
     // role stays in the head: it is what makes this the realtor directory rather than a
     // filter on it. The three real filters move into the facet so the count branches
     // below see every realtor, the way listUsers and listListings do.
@@ -202,8 +204,10 @@ export const listRealtors = async (req, res) => {
             agencyName: { $ifNull: ["$profile.agencyName", ""] },
             certified: { $ifNull: ["$profile.certified", false] },
             identityVerified: { $ifNull: ["$identity.verified", false] },
+            reviewStatus: { $ifNull: ["$profile.review.status", "incomplete"] },
         },
     });
+    const reviewMatch = review === "all" ? [] : [{ $match: { reviewStatus: review } }];
     const certifiedMatch = certified === "all" ? [] : [{ $match: { certified: certified === "yes" } }];
     const identityMatch = identity === "all"
         ? []
@@ -227,6 +231,7 @@ export const listRealtors = async (req, res) => {
                 ...statusMatch,
                 ...certifiedMatch,
                 ...identityMatch,
+                ...reviewMatch,
                 { $sort: { createdAt: -1, _id: -1 } },
                 { $skip: (page - 1) * limit },
                 { $limit: limit },
@@ -240,6 +245,7 @@ export const listRealtors = async (req, res) => {
                         agencyName: 1,
                         certified: 1,
                         identityVerified: 1,
+                        reviewStatus: 1,
                         createdAt: 1,
                     },
                 },
@@ -248,11 +254,14 @@ export const listRealtors = async (req, res) => {
                 ...statusMatch,
                 ...certifiedMatch,
                 ...identityMatch,
+                ...reviewMatch,
                 { $count: "count" },
             ],
             statuses: [{ $group: { _id: "$status", count: { $sum: 1 } } }],
             certified: [{ $match: { certified: true } }, { $count: "count" }],
             identity: [{ $match: { identityVerified: true } }, { $count: "count" }],
+            // Unfiltered, like the branches above: choosing a review status must not empty its tabs.
+            reviews: [{ $group: { _id: "$reviewStatus", count: { $sum: 1 } } }],
         },
     });
     const [result] = await User.aggregate(pipeline);
@@ -271,16 +280,60 @@ export const listRealtors = async (req, res) => {
         counts[row._id] += row.count;
         counts.all += row.count;
     }
+    const reviews = { incomplete: 0, pending: 0, approved: 0, rejected: 0 };
+    for (const row of result?.reviews ?? [])
+        reviews[row._id] += row.count;
     res.status(200).json({
         status: "success",
         data: {
             realtors: rows.map(realtorRow),
             counts,
+            reviews,
             page,
             limit,
             total,
             pages: Math.max(1, Math.ceil(total / limit)),
         },
+    });
+};
+/** Which review states each verdict may be given from. Approving an approved profile is a no-op. */
+const REVIEWABLE = {
+    approve: ["pending", "rejected"],
+    // An approved profile can be taken back down if something on it turns out to be wrong.
+    reject: ["pending", "approved"],
+};
+/** An admin's verdict on a realtor's profile: approved goes public, rejected goes back with a reason. */
+export const reviewRealtorProfile = async (req, res) => {
+    const { id } = userIdSchema.parse(req.params);
+    const input = req.body;
+    const user = await User.findById(id);
+    if (!user)
+        throw new AppError("No user with that id.", 404);
+    if (user.role !== "realtor")
+        throw new AppError("That account is not a realtor.", 400);
+    const profile = await Profile.findOne({ user: user._id });
+    if (!profile || profileGaps(user, profile).length)
+        throw new AppError("This profile is not complete yet, so there is nothing to review.", 409);
+    const approve = input.decision === "approve";
+    // Conditional on the state, so two admins deciding at once cannot both land.
+    const reviewed = await Profile.findOneAndUpdate({ _id: profile._id, "review.status": trusted({ $in: REVIEWABLE[input.decision] }) }, {
+        $set: {
+            "review.status": approve ? "approved" : "rejected",
+            "review.reason": approve ? "" : input.reason,
+            "review.reviewedAt": new Date(),
+            "review.reviewedBy": req.user._id,
+        },
+    }, { returnDocument: "after" });
+    if (!reviewed)
+        throw new AppError(`This profile is ${profile.review.status} and cannot be ${approve ? "approved" : "rejected"} now. Refresh to see its current state.`, 409);
+    if (approve)
+        sendProfileApproved(user.email);
+    else
+        sendProfileRejected(user.email, input.reason);
+    res.status(200).json({
+        status: "success",
+        message: approve ? "Profile approved." : "Profile sent back to the realtor.",
+        data: { profile: publicProfile(reviewed) },
     });
 };
 const listingRow = (row) => ({
@@ -843,7 +896,7 @@ export const getRealtorVirtualAccount = async (req, res) => {
     if (!realtor || realtor.role !== "realtor")
         throw new AppError("No realtor with that id.", 404);
     const account = await VirtualAccount.findOne({ user: realtor._id });
-    const balance = account?.status === "active" && account.planbokId ? await getBalance(account.planbokId, realtor.email) : null;
+    const balance = account?.status === "active" && account.planbokId ? await getBalance(account.planbokId) : null;
     res.status(200).json({
         status: "success",
         data: {

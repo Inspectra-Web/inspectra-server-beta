@@ -1,9 +1,10 @@
+import envConfig from "../config/env.config.js";
 import AppError from "../error/app.error.js";
 import Identity from "../models/identity.model.js";
 import Profile, { publicProfile } from "../models/profile.model.js";
 import Property from "../models/property.model.js";
 import User, { publicUser } from "../models/user.model.js";
-import { composeName, ensureProfile, listingEligibility, } from "../services/profile.service.js";
+import { composeName, ensureProfile, listingEligibility, REVIEWED_FIELDS, syncReview, } from "../services/profile.service.js";
 import { listingAllowance, resolveSubscription, } from "../services/subscription.service.js";
 import { destroyAvatar, uploadAvatar } from "../services/upload.service.js";
 import { REALTOR_FIELDS, SEEKER_FIELDS, savedListingSchema, } from "../validators/profile.validator.js";
@@ -63,10 +64,20 @@ export const updateMyProfile = async (req, res) => {
     const redated = body.dateOfBirth !== undefined &&
         profile.dateOfBirth !== undefined &&
         body.dateOfBirth.getTime() !== profile.dateOfBirth.getTime();
-    // The NIN step matched these, so from then on they cannot change.
-    if ((renamed || redated) &&
-        (await Identity.exists({ user: user._id, $or: [{ ninVerified: true }, { verified: true }] })))
-        throw new AppError(`Your ${renamed ? "name" : "date of birth"} is locked to your verified NIN.`, 409);
+    // Filling in a blank one is not a change, so a realtor verified before it was required can add it.
+    const replaces = (next, current) => next !== undefined && !!current?.trim() && next.trim() !== current.trim();
+    const rephoned = replaces(body.phone, user.phone);
+    const readdressed = replaces(body.address, profile.address);
+    const identity = renamed || redated || rephoned || readdressed
+        ? await Identity.findOne({ user: user._id }, { ninVerified: 1, verified: 1 })
+        : null;
+    // Names lock at full verification; the BVN step refuses a profile renamed after the NIN step.
+    if (renamed && identity?.verified)
+        throw new AppError("Your name is locked to your verified identity.", 409);
+    if (redated && (identity?.ninVerified || identity?.verified))
+        throw new AppError("Your date of birth is locked to your verified NIN.", 409);
+    if ((rephoned || readdressed) && identity?.verified)
+        throw new AppError(`Your ${rephoned ? "phone number" : "home address"} is locked once your identity is verified. Contact ${envConfig.SUPPORT_EMAIL} to change it.`, 409);
     const { phone, ...profileFields } = body;
     const updated = await Profile.findOneAndUpdate({ user: user._id }, profileFields, {
         returnDocument: "after",
@@ -90,10 +101,12 @@ export const updateMyProfile = async (req, res) => {
             runValidators: true,
         })) ?? user)
         : user;
+    const contentChanged = REVIEWED_FIELDS.some((field) => body[field] !== undefined && body[field].trim() !== profile[field].trim());
+    const reviewed = await syncReview(nextUser, updated, contentChanged);
     res.status(200).json({
         status: "success",
         message: "Profile updated.",
-        data: await accountPayload(nextUser, updated),
+        data: await accountPayload(nextUser, reviewed),
     });
 };
 export const updateMyAvatar = async (req, res) => {
@@ -107,6 +120,8 @@ export const updateMyAvatar = async (req, res) => {
     // account pointing at nothing.
     if (replaced)
         await destroyAvatar(replaced);
+    // The photo is public content: an approved profile goes back to review.
+    await syncReview(updated ?? user, await ensureProfile(user), true);
     res.status(200).json({
         status: "success",
         message: "Photo updated.",
@@ -119,6 +134,9 @@ export const deleteMyAvatar = async (req, res) => {
     const updated = await User.findByIdAndUpdate(user._id, { avatar: "", avatarId: "" }, { returnDocument: "after", runValidators: true });
     if (replaced)
         await destroyAvatar(replaced);
+    // Removing nothing changes nothing a buyer sees.
+    if (user.avatar)
+        await syncReview(updated ?? user, await ensureProfile(user), true);
     res.status(200).json({
         status: "success",
         message: "Photo removed.",

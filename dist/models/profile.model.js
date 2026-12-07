@@ -18,6 +18,7 @@ export const CONTACT_MEANS = [
     "Email",
     "Phone & WhatsApp",
 ];
+export const REVIEW_STATUSES = ["incomplete", "pending", "approved", "rejected"];
 const text = () => ({ type: String, trim: true, default: "" });
 const profileSchema = new Schema({
     user: {
@@ -76,6 +77,19 @@ const profileSchema = new Schema({
         x: text(),
     },
     certified: { type: Boolean, default: false },
+    // Realtors only; a seeker's stays at the default. Written by the system and admins,
+    // never by the profile update: the request validator is strict and does not name it.
+    review: {
+        status: {
+            type: String,
+            enum: { values: REVIEW_STATUSES, message: "{VALUE} is not a valid review status" },
+            default: "incomplete",
+        },
+        reason: text(),
+        submittedAt: { type: Date },
+        reviewedAt: { type: Date },
+        reviewedBy: { type: Schema.Types.ObjectId, ref: "User" },
+    },
     // Seeker: left at defaults for other roles.
     preferredCity: text(),
     propertyCategories: {
@@ -125,6 +139,13 @@ export const publicProfile = (profile) => ({
     contactMeans: profile.contactMeans,
     socials: profile.socials,
     certified: profile.certified,
+    // reviewedBy stays out: the realtor is told the verdict, not which admin gave it.
+    review: {
+        status: profile.review.status,
+        reason: profile.review.reason,
+        submittedAt: profile.review.submittedAt,
+        reviewedAt: profile.review.reviewedAt,
+    },
     preferredCity: profile.preferredCity,
     propertyCategories: profile.propertyCategories,
     propertyInterests: profile.propertyInterests,

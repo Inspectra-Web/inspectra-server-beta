@@ -4,7 +4,7 @@ import AppError from "../error/app.error.js";
 import Identity, { MAX_ATTEMPTS, publicIdentity } from "../models/identity.model.js";
 import { encrypt, fingerprint } from "../services/crypto.service.js";
 import { sendIdentityVerified } from "../services/email.service.js";
-import { composeName, ensureProfile, listOf, profileGaps, words, } from "../services/profile.service.js";
+import { composeName, ensureProfile, listOf, profileGaps, sameLegalName, words, } from "../services/profile.service.js";
 import { uploadAvatar } from "../services/upload.service.js";
 const UNREACHABLE = "We could not reach the verification service. Try again.";
 const dojah = async (path, init) => {
@@ -219,6 +219,14 @@ export const verifyMyBvn = async (req, res) => {
     if (!existing.ninVerified)
         throw new AppError("Verify your NIN first.", 409);
     const profile = await requireCompleteProfile(user);
+    // Names stay editable until full verification, so the profile must still read as the NIN did.
+    const onProfile = {
+        first: normalise(profile.firstName),
+        middle: normalise(profile.middleName),
+        last: normalise(profile.lastName),
+    };
+    if (PARTS.some((part) => onProfile[part] !== normalise(existing[`${part}Name`])))
+        throw new AppError("Your name on your Profile no longer matches your verified NIN. Change it back, then try again.", 400);
     // A NIN verified before the date was checked carries a raw or blank one; the profile's stands in.
     const ninDay = dayOf(existing.dateOfBirth) || dayOf(profile.dateOfBirth?.toISOString());
     await withAttempt(user._id, async () => {
@@ -233,9 +241,7 @@ export const verifyMyBvn = async (req, res) => {
             middle: normalise(existing.middleName),
             last: normalise(existing.lastName),
         };
-        if (fromNin.first !== fromBvn.first ||
-            fromNin.last !== fromBvn.last ||
-            (fromNin.middle && fromBvn.middle && fromNin.middle !== fromBvn.middle))
+        if (!sameLegalName(fromNin, fromBvn))
             throw new AppError("The name on your BVN does not match the name on your NIN.", 400);
         if (recordDay(record, "BVN") !== ninDay)
             throw new AppError("The date of birth on your BVN does not match your NIN.", 400);

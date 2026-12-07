@@ -50,10 +50,16 @@ const vettedStages = [
             socials: { $ifNull: ["$profile.socials", {}] },
             certified: { $ifNull: ["$profile.certified", false] },
             identityVerified: { $ifNull: ["$identity.verified", false] },
+            reviewStatus: { $ifNull: ["$profile.review.status", "incomplete"] },
         },
     },
-    // The gate: a realtor earns a public profile by being identity-verified or certified.
-    { $match: { $or: [{ certified: true }, { identityVerified: true }] } },
+    // The gate: an admin-approved profile, and identity-verified or certified.
+    {
+        $match: {
+            reviewStatus: "approved",
+            $or: [{ certified: true }, { identityVerified: true }],
+        },
+    },
 ];
 const SORTS = {
     // Certification outranks identity: it is the harder thing to earn.
