@@ -23,6 +23,7 @@ import {
   listVirtualAccounts,
   listWallets,
   reviewListing,
+  reviewRealtorProfile,
   setRealtorSubscription,
   updateUserStatus,
 } from "../controllers/admin.controller.js";
@@ -48,6 +49,7 @@ import validate from "../middlewares/validate.middleware.js";
 import {
   decideDisputeSchema,
   reviewListingSchema,
+  reviewProfileSchema,
   userStatusSchema,
 } from "../validators/admin.validator.js";
 import { loginSchema } from "../validators/auth.validator.js";
@@ -156,6 +158,15 @@ router.patch(
   restrictTo("admin"),
   validate(setSubscriptionSchema),
   setRealtorSubscription,
+);
+
+// The verdict on a realtor's profile: only an approved one goes public or may list.
+router.patch(
+  "/realtors/:id/review",
+  protect,
+  restrictTo("admin"),
+  validate(reviewProfileSchema),
+  reviewRealtorProfile,
 );
 
 // The realtor course. Literal paths, so they sit clear of every :id route above.

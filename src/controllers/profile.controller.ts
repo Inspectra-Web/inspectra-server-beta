@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
 
+import envConfig from "../config/env.config.js";
 import AppError from "../error/app.error.js";
 import Identity from "../models/identity.model.js";
 import Profile, { publicProfile, type ProfileDoc } from "../models/profile.model.js";
@@ -9,6 +10,8 @@ import {
   composeName,
   ensureProfile,
   listingEligibility,
+  REVIEWED_FIELDS,
+  syncReview,
 } from "../services/profile.service.js";
 import {
   listingAllowance,
@@ -93,13 +96,27 @@ export const updateMyProfile = async (req: Request, res: Response): Promise<void
     profile.dateOfBirth !== undefined &&
     body.dateOfBirth.getTime() !== profile.dateOfBirth.getTime();
 
-  // The NIN step matched these, so from then on they cannot change.
-  if (
-    (renamed || redated) &&
-    (await Identity.exists({ user: user._id, $or: [{ ninVerified: true }, { verified: true }] }))
-  )
+  // Filling in a blank one is not a change, so a realtor verified before it was required can add it.
+  const replaces = (next: string | undefined, current: string | undefined) =>
+    next !== undefined && !!current?.trim() && next.trim() !== current.trim();
+  const rephoned = replaces(body.phone, user.phone);
+  const readdressed = replaces(body.address, profile.address);
+
+  const identity =
+    renamed || redated || rephoned || readdressed
+      ? await Identity.findOne({ user: user._id }, { ninVerified: 1, verified: 1 })
+      : null;
+
+  // Names lock at full verification; the BVN step refuses a profile renamed after the NIN step.
+  if (renamed && identity?.verified)
+    throw new AppError("Your name is locked to your verified identity.", 409);
+
+  if (redated && (identity?.ninVerified || identity?.verified))
+    throw new AppError("Your date of birth is locked to your verified NIN.", 409);
+
+  if ((rephoned || readdressed) && identity?.verified)
     throw new AppError(
-      `Your ${renamed ? "name" : "date of birth"} is locked to your verified NIN.`,
+      `Your ${rephoned ? "phone number" : "home address"} is locked once your identity is verified. Contact ${envConfig.SUPPORT_EMAIL} to change it.`,
       409,
     );
 
@@ -131,10 +148,15 @@ export const updateMyProfile = async (req: Request, res: Response): Promise<void
       })) ?? user)
     : user;
 
+  const contentChanged = REVIEWED_FIELDS.some(
+    (field) => body[field] !== undefined && body[field].trim() !== profile[field].trim(),
+  );
+  const reviewed = await syncReview(nextUser, updated, contentChanged);
+
   res.status(200).json({
     status: "success",
     message: "Profile updated.",
-    data: await accountPayload(nextUser, updated),
+    data: await accountPayload(nextUser, reviewed),
   });
 };
 
@@ -156,6 +178,9 @@ export const updateMyAvatar = async (req: Request, res: Response): Promise<void>
   // account pointing at nothing.
   if (replaced) await destroyAvatar(replaced);
 
+  // The photo is public content: an approved profile goes back to review.
+  await syncReview(updated ?? user, await ensureProfile(user), true);
+
   res.status(200).json({
     status: "success",
     message: "Photo updated.",
@@ -174,6 +199,9 @@ export const deleteMyAvatar = async (req: Request, res: Response): Promise<void>
   );
 
   if (replaced) await destroyAvatar(replaced);
+
+  // Removing nothing changes nothing a buyer sees.
+  if (user.avatar) await syncReview(updated ?? user, await ensureProfile(user), true);
 
   res.status(200).json({
     status: "success",

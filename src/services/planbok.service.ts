@@ -38,7 +38,7 @@ export class PlanbokRefused extends AppError {
   }
 }
 
-const planbok = async (path: string, method = "GET", body?: object, apiKey = envConfig.PLANBOK_API_KEY) => {
+const planbok = async (path: string, method = "GET", body?: object) => {
   // Logs carry the error message only: Planbok's replies and query strings hold customer data.
   const route = `Planbok ${method} ${path.split("?")[0]}`;
 
@@ -46,7 +46,7 @@ const planbok = async (path: string, method = "GET", body?: object, apiKey = env
     method,
     headers: {
       "Content-Type": "application/json",
-      "PLANBOK-X-API-KEY": apiKey,
+      "PLANBOK-X-API-KEY": envConfig.PLANBOK_API_KEY,
     },
     body: body && JSON.stringify(body),
   }).catch((error) => {
@@ -117,21 +117,14 @@ export const createAccount = async (
   return data.created[0];
 };
 
-// This one owner's virtual account details are read with a separate Planbok API key.
-const SPECIAL_EMAIL = "devfranklinandrew@gmail.com";
-
-const accountKey = (email: string) =>
-  email.toLowerCase() === SPECIAL_EMAIL ? envConfig.PLANBOK_API_KEY_SPECIAL : envConfig.PLANBOK_API_KEY;
-
-export const findAccount = async (refId: string, email: string): Promise<PlanbokAccount | undefined> => {
-  const data = await planbok(`/virtual-accounts?refId=${encodeURIComponent(refId)}`, "GET", undefined, accountKey(email));
+export const findAccount = async (refId: string): Promise<PlanbokAccount | undefined> => {
+  const data = await planbok(`/virtual-accounts?refId=${encodeURIComponent(refId)}`);
 
   return data.items[0];
 };
 
-/** No email reads with the main key, which is the one our own incentive account is under. */
-export const getBalance = async (accountId: string, email = "") => {
-  const { balance } = await planbok(`/virtual-accounts/${accountId}/balance`, "GET", undefined, accountKey(email));
+export const getBalance = async (accountId: string) => {
+  const { balance } = await planbok(`/virtual-accounts/${accountId}/balance`);
 
   return { booked: toKobo(balance.bookedBalance), available: toKobo(balance.availableBalance) };
 };

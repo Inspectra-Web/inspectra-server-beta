@@ -222,6 +222,49 @@ export const sendIdentityVerified = (to: string): void =>
     }),
   );
 
+/** An admin approved the realtor's profile: it is public now, and listing is open. */
+export const sendProfileApproved = (to: string): void =>
+  notify(to, () =>
+    sendEmail({
+      to,
+      subject: "Your profile is approved",
+      ...layout({
+        eyebrow: "Profile",
+        preheader: "Your profile is live. Buyers can find you on INSPECTRA.",
+        reason: "You're getting this because you asked for your INSPECTRA profile to be reviewed.",
+        blocks: [
+          heading("Your profile is approved"),
+          lead(
+            "Your profile is live, so buyers can find you. If your identity is verified, you can list properties now.",
+          ),
+          button("Go to your dashboard", `${envConfig.CLIENT_URL}/realtor`),
+        ],
+      }),
+    }),
+  );
+
+/** An admin sent the profile back. The reason travels with it, or the realtor cannot fix it. */
+export const sendProfileRejected = (to: string, reason: string): void =>
+  notify(to, () =>
+    sendEmail({
+      to,
+      subject: "Your profile needs changes",
+      ...layout({
+        eyebrow: "Profile",
+        preheader: "Your profile needs a few changes before it can go live.",
+        reason: "You're getting this because you asked for your INSPECTRA profile to be reviewed.",
+        blocks: [
+          heading("Your profile needs changes"),
+          lead(
+            "We reviewed your profile and it needs a few changes before buyers can see it. Update it and save, and we will review it again.",
+          ),
+          quote("From the reviewer", reason),
+          button("Update your profile", `${envConfig.CLIENT_URL}/realtor/account?tab=settings`),
+        ],
+      }),
+    }),
+  );
+
 /** To every admin, when a realtor account is created. Sent at sign-up, so the address
  *  is not confirmed yet and the mail says so. */
 export const sendRealtorJoined = (realtor: { id: string; name: string; email: string }): void =>

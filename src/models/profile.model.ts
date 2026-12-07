@@ -41,6 +41,19 @@ export const CONTACT_MEANS: ContactMeans[] = [
   "Phone & WhatsApp",
 ];
 
+/** A realtor profile's admin review. Only approved profiles go public or may list. */
+export type ReviewStatus = "incomplete" | "pending" | "approved" | "rejected";
+export const REVIEW_STATUSES: ReviewStatus[] = ["incomplete", "pending", "approved", "rejected"];
+
+export interface ProfileReview {
+  status: ReviewStatus;
+  // Shown to the realtor on a rejection; cleared when the profile goes back to pending.
+  reason: string;
+  submittedAt?: Date;
+  reviewedAt?: Date;
+  reviewedBy?: Types.ObjectId;
+}
+
 export interface IProfile {
   user: Types.ObjectId;
 
@@ -69,6 +82,7 @@ export interface IProfile {
     x: string;
   };
   certified: boolean;
+  review: ProfileReview;
 
   preferredCity: string;
   propertyCategories: PropertyCategory[];
@@ -142,6 +156,19 @@ const profileSchema = new Schema<IProfile>(
       x: text(),
     },
     certified: { type: Boolean, default: false },
+    // Realtors only; a seeker's stays at the default. Written by the system and admins,
+    // never by the profile update: the request validator is strict and does not name it.
+    review: {
+      status: {
+        type: String,
+        enum: { values: REVIEW_STATUSES, message: "{VALUE} is not a valid review status" },
+        default: "incomplete",
+      },
+      reason: text(),
+      submittedAt: { type: Date },
+      reviewedAt: { type: Date },
+      reviewedBy: { type: Schema.Types.ObjectId, ref: "User" },
+    },
 
     // Seeker: left at defaults for other roles.
     preferredCity: text(),
@@ -197,6 +224,13 @@ export const publicProfile = (profile: ProfileDoc) => ({
   contactMeans: profile.contactMeans,
   socials: profile.socials,
   certified: profile.certified,
+  // reviewedBy stays out: the realtor is told the verdict, not which admin gave it.
+  review: {
+    status: profile.review.status,
+    reason: profile.review.reason,
+    submittedAt: profile.review.submittedAt,
+    reviewedAt: profile.review.reviewedAt,
+  },
   preferredCity: profile.preferredCity,
   propertyCategories: profile.propertyCategories,
   propertyInterests: profile.propertyInterests,

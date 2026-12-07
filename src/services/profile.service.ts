@@ -1,5 +1,5 @@
 import type { IdentityDoc } from "../models/identity.model.js";
-import Profile, { type ProfileDoc } from "../models/profile.model.js";
+import Profile, { type ProfileDoc, type ReviewStatus } from "../models/profile.model.js";
 import User, { type UserDoc } from "../models/user.model.js";
 
 const capitalize = (word: string): string =>
@@ -41,6 +41,32 @@ export const namesMatch = (record: string[], fullname: string): boolean => {
   const account = words(fullname);
 
   return record.length > 0 && record.every((name) => account.includes(name));
+};
+
+export interface PersonName {
+  first: string;
+  middle: string;
+  last: string;
+}
+
+/**
+ * NIN against BVN. The surname must be equal; the given names may come in either order,
+ * because the two registries often store the same person's first and middle names swapped.
+ * When one record has no middle name, its first name only has to appear on the other.
+ * Spelling is still exact.
+ */
+export const sameLegalName = (a: PersonName, b: PersonName): boolean => {
+  const surname = words(a.last).join(" ");
+  if (!surname || surname !== words(b.last).join(" ")) return false;
+
+  const given = (name: PersonName) => words(`${name.first} ${name.middle}`).sort();
+
+  if (a.middle.trim() && b.middle.trim()) return given(a).join(" ") === given(b).join(" ");
+
+  const [shorter, longer] = a.middle.trim() ? [b, a] : [a, b];
+  const first = words(shorter.first);
+
+  return first.length > 0 && first.every((name) => given(longer).includes(name));
 };
 
 export const ensureProfile = async (user: UserDoc): Promise<ProfileDoc> => {
@@ -92,9 +118,71 @@ export const listingEligibility = (
 ): ListingEligibility => {
   const missing = profileGaps(user, profile);
 
+  // Only once the fields are in: until then the gaps above already say what to do.
+  if (!missing.length && profile.review.status !== "approved") missing.push(APPROVAL);
   if (!identity?.verified) missing.push("a verified identity");
 
   return { ready: missing.length === 0, missing };
+};
+
+/** The listing gate's wording for the admin review, matched by the client's gate panel. */
+export const APPROVAL = "an approved profile";
+
+/** What buyers read on a public profile. Changing one after approval sends it back to review. */
+export const REVIEWED_FIELDS: ("bio" | "agencyName" | "agencyAddress")[] = [
+  "bio",
+  "agencyName",
+  "agencyAddress",
+];
+
+/**
+ * Where a realtor's review goes after a save or a photo change. A complete profile that
+ * is not under review is submitted (a rejected one included: saving is the resubmission);
+ * an approved one goes back to review only when its public content changed; a profile
+ * that is no longer complete falls back to incomplete. Null means no move.
+ */
+const nextReview = (
+  current: ReviewStatus,
+  complete: boolean,
+  contentChanged: boolean,
+): ReviewStatus | null => {
+  if (!complete) return current === "incomplete" ? null : "incomplete";
+  if (current === "incomplete" || current === "rejected") return "pending";
+  if (current === "approved" && contentChanged) return "pending";
+
+  return null;
+};
+
+/** Applies nextReview to a realtor's profile and returns the profile as it now stands. */
+export const syncReview = async (
+  user: UserDoc,
+  profile: ProfileDoc,
+  contentChanged: boolean,
+): Promise<ProfileDoc> => {
+  if (user.role !== "realtor") return profile;
+
+  const status = nextReview(
+    profile.review.status,
+    profileGaps(user, profile).length === 0,
+    contentChanged,
+  );
+
+  if (!status) return profile;
+
+  const synced = await Profile.findOneAndUpdate(
+    // Conditional on the status read, so a verdict landing in between is not overwritten.
+    { _id: profile._id, "review.status": profile.review.status },
+    {
+      $set: {
+        "review.status": status,
+        "review.reason": "",
+        ...(status === "pending" && { "review.submittedAt": new Date() }),
+      },
+    },
+    { returnDocument: "after" },
+  );
+
+  return synced ?? (await Profile.findById(profile._id)) ?? profile;
 };
 
 /**
@@ -110,6 +198,7 @@ export const profileGaps = (user: UserDoc, profile: ProfileDoc): string[] => {
   if (!profile.lastName.trim()) missing.push("your last name");
   if (!profile.dateOfBirth) missing.push("your date of birth");
   if (!user.phone?.trim()) missing.push("a phone number");
+  if (!profile.address.trim()) missing.push("your home address");
   if (!profile.city.trim()) missing.push("your city");
   if (!profile.state.trim()) missing.push("your state");
   if (!profile.bio.trim()) missing.push("a short bio");
