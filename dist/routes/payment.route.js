@@ -1,6 +1,7 @@
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
 import { cancelMyPayment, flutterwaveWebhook, getMyPayment, listMyPayments, startSubscriptionCheckout, verifyPayment, } from "../controllers/payment.controller.js";
+import { getMyStatement } from "../controllers/statement.controller.js";
 import AppError from "../error/app.error.js";
 import { protect, restrictTo } from "../middlewares/auth.middleware.js";
 import validate from "../middlewares/validate.middleware.js";
@@ -30,6 +31,7 @@ router.post("/:reference/verify", validate(verifyPaymentSchema), verifyPayment);
 router.use(restrictTo("realtor"));
 // Declared above "/:reference", which would otherwise swallow it.
 router.get("/me", listMyPayments);
+router.get("/me/statement", getMyStatement);
 router.post("/subscription", checkoutLimiter, validate(checkoutSchema), startSubscriptionCheckout);
 router.get("/:reference", getMyPayment);
 router.patch("/:reference/cancel", cancelMyPayment);

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { PAYMENT_STATUSES } from "../models/payment.model.js";
+import { PAYMENT_STATUSES, } from "../models/payment.model.js";
 import { CADENCES, TIERS, isPaid } from "../models/subscription.model.js";
 const PAGE_SIZE = 12;
 const PAGE_SIZE_MAX = 48;
@@ -62,5 +62,36 @@ export const listAdminPaymentsSchema = z.object({
         .min(1)
         .max(PAGE_SIZE_MAX, `Ask for at most ${PAGE_SIZE_MAX} per page`)
         .default(PAGE_SIZE),
+});
+const TYPE_FILTERS = [
+    "all",
+    "plan",
+    "course",
+    "referral",
+];
+const STATE_FILTERS = [
+    "all",
+    "paid",
+    "failed",
+    "on_its_way",
+    "delivered",
+    "delayed",
+];
+/**
+ * The realtor's statement. A type and a state, both of which are also counted, and a
+ * search over what a realtor can read off a receipt: the reference, or the first name of
+ * the realtor a referral came from.
+ */
+export const listStatementSchema = z.object({
+    q: z.string().trim().max(SEARCH_MAX, "Search is too long").default(""),
+    type: z.enum(TYPE_FILTERS).default("all"),
+    state: z.enum(STATE_FILTERS).default("all"),
+    page: z.coerce.number().int().min(1, "Page starts at 1").default(1),
+    limit: z.coerce
+        .number()
+        .int()
+        .min(1)
+        .max(PAGE_SIZE_MAX, `Ask for at most ${PAGE_SIZE_MAX} per page`)
+        .default(10),
 });
 //# sourceMappingURL=payment.validator.js.map

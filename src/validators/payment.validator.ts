@@ -1,6 +1,9 @@
 import { z } from "zod";
 
-import { PAYMENT_STATUSES, type PaymentStatus } from "../models/payment.model.js";
+import {
+  PAYMENT_STATUSES,
+  type PaymentStatus,
+} from "../models/payment.model.js";
 import { CADENCES, TIERS, isPaid } from "../models/subscription.model.js";
 
 const PAGE_SIZE = 12;
@@ -82,3 +85,46 @@ export const listAdminPaymentsSchema = z.object({
 });
 
 export type ListAdminPaymentsQuery = z.infer<typeof listAdminPaymentsSchema>;
+
+export type StatementType = "plan" | "course" | "referral";
+/** What a row shows: a plan by its own status, anything with a reward by the reward. */
+export type StatementState =
+  "paid" | "failed" | "preparing" | "buying" | "delivered" | "delayed";
+/** "on_its_way" is preparing and buying together, the one pill a realtor sees for both. */
+export type StatementStateFilter =
+  "paid" | "failed" | "on_its_way" | "delivered" | "delayed";
+
+const TYPE_FILTERS: (StatementType | "all")[] = [
+  "all",
+  "plan",
+  "course",
+  "referral",
+];
+const STATE_FILTERS: (StatementStateFilter | "all")[] = [
+  "all",
+  "paid",
+  "failed",
+  "on_its_way",
+  "delivered",
+  "delayed",
+];
+
+/**
+ * The realtor's statement. A type and a state, both of which are also counted, and a
+ * search over what a realtor can read off a receipt: the reference, or the first name of
+ * the realtor a referral came from.
+ */
+export const listStatementSchema = z.object({
+  q: z.string().trim().max(SEARCH_MAX, "Search is too long").default(""),
+  type: z.enum(TYPE_FILTERS).default("all"),
+  state: z.enum(STATE_FILTERS).default("all"),
+  page: z.coerce.number().int().min(1, "Page starts at 1").default(1),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(PAGE_SIZE_MAX, `Ask for at most ${PAGE_SIZE_MAX} per page`)
+    .default(10),
+});
+
+export type ListStatementQuery = z.infer<typeof listStatementSchema>;
