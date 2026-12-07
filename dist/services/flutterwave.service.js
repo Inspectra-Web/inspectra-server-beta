@@ -82,6 +82,12 @@ export const getTransfer = async (id) => {
 // CLIENT_URL is written with a trailing slash in some environments, and appending a path
 // to it would give a double slash the router never matches.
 const clientOrigin = envConfig.CLIENT_URL.replace(/\/+$/, "");
+/** Flutterwave's live checkout refuses to load (a 403 in its own frame) when the customer
+ *  phone carries a "+", so a Nigerian number goes over as 0803... and any other as digits. */
+const checkoutPhone = (phone) => {
+    const digits = phone.replace(/\D/g, "");
+    return digits.startsWith("234") && digits.length === 13 ? `0${digits.slice(3)}` : digits;
+};
 /** Opens a hosted checkout and hands back the link to send the payer to. `returnPath` is
  *  a client route; the client origin, not the API, so a session cookie stays first-party. */
 export const createCheckout = async (input) => {
@@ -96,7 +102,7 @@ export const createCheckout = async (input) => {
             customer: {
                 email: input.customer.email,
                 name: input.customer.name,
-                phonenumber: input.customer.phone ?? "",
+                phonenumber: checkoutPhone(input.customer.phone ?? ""),
             },
             // Flutterwave fetches the logo itself, so it has to be a public URL. The symbol,
             // not the wordmark: the checkout sets it beside the title in a small square.
