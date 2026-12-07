@@ -258,6 +258,7 @@ export const getUser = async (req: Request, res: Response): Promise<void> => {
       user: publicUser(user),
       profile: profile ? publicProfile(profile) : null,
       identity: identity ? publicIdentity(identity) : null,
+      referralCode: realtor ? (user.referralCode ?? null) : null,
     },
   });
 };

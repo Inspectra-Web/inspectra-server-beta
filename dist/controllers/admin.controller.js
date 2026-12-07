@@ -142,6 +142,7 @@ export const getUser = async (req, res) => {
             user: publicUser(user),
             profile: profile ? publicProfile(profile) : null,
             identity: identity ? publicIdentity(identity) : null,
+            referralCode: realtor ? (user.referralCode ?? null) : null,
         },
     });
 };
