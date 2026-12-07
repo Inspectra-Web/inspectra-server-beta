@@ -126,9 +126,10 @@ export const createWallet = async (idempotencyKey, refId, name) => {
 // `amount` is a decimal string in token units and stays one: 18 decimals overflow a number.
 export const getWalletBalances = async (walletId) => {
     const data = await planbok(`/wallets/${walletId}/balances?limit=50`);
+    // Planbok groups thousands with commas ("5,530"); every reader of the amount wants plain digits.
     return data.map(({ amount, token }) => ({
         tokenId: token.id,
-        amount,
+        amount: amount.replaceAll(",", ""),
         symbol: token.symbol,
         name: token.name,
         decimals: token.decimals,
