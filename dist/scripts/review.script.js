@@ -1,15 +1,14 @@
 import { disconnect, trusted } from "mongoose";
 import dbConfig from "../config/db.config.js";
-import Identity from "../models/identity.model.js";
 import Profile from "../models/profile.model.js";
 import User from "../models/user.model.js";
 import { profileGaps } from "../services/profile.service.js";
 /**
  * Gives every realtor profile written before the admin review a review status.
  *
- * A realtor already on the public site keeps their place: a complete profile with a
- * verified identity (or a certificate) is marked approved, as the user decided. Any
- * other complete profile waits in the queue as pending; the rest are incomplete.
+ * Nobody is approved here: the user approves every realtor from the admin console
+ * (2026-12-07). A complete profile goes into the queue as pending; the rest are
+ * incomplete until the realtor fills them in.
  *
  * Idempotent: only profiles with no status yet are touched, so a verdict an admin has
  * already given is never overwritten. `timestamps: false`, because a backfill is not
@@ -24,24 +23,17 @@ const backfillReview = async () => {
         const user = await User.findById(profile.user);
         if (user?.role !== "realtor")
             continue;
-        const identity = await Identity.findOne({ user: user._id });
-        const complete = profileGaps(user, profile).length === 0;
-        const status = !complete
-            ? "incomplete"
-            : identity?.verified || profile.certified
-                ? "approved"
-                : "pending";
+        const status = profileGaps(user, profile).length === 0 ? "pending" : "incomplete";
         await Profile.updateOne({ _id: profile._id }, {
             $set: {
                 "review.status": status,
                 "review.reason": "",
-                ...(status !== "incomplete" && { "review.submittedAt": now }),
-                ...(status === "approved" && { "review.reviewedAt": now }),
+                ...(status === "pending" && { "review.submittedAt": now }),
             },
         }, { timestamps: false });
         counts[status]++;
     }
-    console.log(`Gave ${counts.approved + counts.pending + counts.incomplete} realtor profile(s) a review status: ${counts.approved} approved, ${counts.pending} pending, ${counts.incomplete} incomplete.`);
+    console.log(`Gave ${counts.pending + counts.incomplete} realtor profile(s) a review status: ${counts.pending} pending review, ${counts.incomplete} incomplete.`);
     await disconnect();
     process.exit(0);
 };
