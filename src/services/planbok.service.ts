@@ -260,9 +260,10 @@ export interface WalletBalance {
 export const getWalletBalances = async (walletId: string): Promise<WalletBalance[]> => {
   const data: PlanbokTokenBalance[] = await planbok(`/wallets/${walletId}/balances?limit=50`);
 
+  // Planbok groups thousands with commas ("5,530"); every reader of the amount wants plain digits.
   return data.map(({ amount, token }) => ({
     tokenId: token.id,
-    amount,
+    amount: amount.replaceAll(",", ""),
     symbol: token.symbol,
     name: token.name,
     decimals: token.decimals,
