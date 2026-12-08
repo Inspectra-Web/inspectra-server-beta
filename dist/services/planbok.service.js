@@ -63,8 +63,11 @@ export const createAccount = async (idempotencyKey, refId, name, holder) => {
     return data.created[0];
 };
 export const findAccount = async (refId) => {
-    const data = await planbok(`/virtual-accounts?refId=${encodeURIComponent(refId)}`);
-    return data.items[0];
+    // The list is `data` itself, not `data.items` (read off the live reply, 2026-12-08).
+    const accounts = await planbok(`/virtual-accounts?refId=${encodeURIComponent(refId)}`);
+    if (!Array.isArray(accounts))
+        throw new AppError("Planbok sent no virtual account list.", 502);
+    return accounts[0];
 };
 export const getBalance = async (accountId) => {
     const { balance } = await planbok(`/virtual-accounts/${accountId}/balance`);

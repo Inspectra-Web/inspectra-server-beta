@@ -118,9 +118,11 @@ export const createAccount = async (
 };
 
 export const findAccount = async (refId: string): Promise<PlanbokAccount | undefined> => {
-  const data = await planbok(`/virtual-accounts?refId=${encodeURIComponent(refId)}`);
+  // The list is `data` itself, not `data.items` (read off the live reply, 2026-12-08).
+  const accounts: unknown = await planbok(`/virtual-accounts?refId=${encodeURIComponent(refId)}`);
+  if (!Array.isArray(accounts)) throw new AppError("Planbok sent no virtual account list.", 502);
 
-  return data.items[0];
+  return accounts[0] as PlanbokAccount | undefined;
 };
 
 export const getBalance = async (accountId: string) => {
