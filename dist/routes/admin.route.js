@@ -1,6 +1,6 @@
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
-import { adminLogin, decideDisputeHandler, getDispute, getAdminSession, getUser, getListing, listListings, getPayment, getRealtorVirtualAccount, getRealtorWallet, getRealtorWalletBalances, getRequest, getRequestDemand, listDisputes, listPayments, listRealtors, listRequests, listUsers, listVirtualAccounts, listWallets, reviewListing, reviewRealtorProfile, setRealtorSubscription, updateUserStatus, } from "../controllers/admin.controller.js";
+import { adminLogin, decideDisputeHandler, getDispute, getAdminSession, getUser, getListing, listListings, getPayment, getRealtorVirtualAccount, getRealtorStatement, getRealtorWallet, getRealtorWalletBalances, getRequest, getRequestDemand, listDisputes, listPayments, listRealtors, listRequests, listUsers, listVirtualAccounts, listWallets, reviewListing, reviewRealtorProfile, setRealtorSubscription, updateUserStatus, } from "../controllers/admin.controller.js";
 import { addLesson, cancelLessonUpload, completeLessonUpload, deleteLesson, getAdminCourse, getEnrollmentReward, listEnrollments, sendEnrollmentReward, reorderLessons, saveCourse, setCourseStatus, signLessonParts, startLessonUpload, updateLesson, } from "../controllers/course.controller.js";
 import AppError from "../error/app.error.js";
 import { protect, restrictTo } from "../middlewares/auth.middleware.js";
@@ -40,6 +40,7 @@ router.get("/listings/:id", protect, restrictTo("admin"), getListing);
 router.get("/users/:id", protect, restrictTo("admin"), getUser);
 router.get("/realtors/:id/virtual-account", protect, restrictTo("admin"), getRealtorVirtualAccount);
 router.get("/realtors/:id/wallet", protect, restrictTo("admin"), getRealtorWallet);
+router.get("/realtors/:id/statement", protect, restrictTo("admin"), getRealtorStatement);
 router.get("/realtors/:id/wallet/balances", protect, restrictTo("admin"), getRealtorWalletBalances);
 // The review lives here, not on the property router: that one is realtor-only, so an
 // admin cannot reach any route on it.

@@ -11,6 +11,7 @@ import {
   listListings,
   getPayment,
   getRealtorVirtualAccount,
+  getRealtorStatement,
   getRealtorWallet,
   getRealtorWalletBalances,
   getRequest,
@@ -124,6 +125,8 @@ router.get(
 );
 
 router.get("/realtors/:id/wallet", protect, restrictTo("admin"), getRealtorWallet);
+
+router.get("/realtors/:id/statement", protect, restrictTo("admin"), getRealtorStatement);
 
 router.get(
   "/realtors/:id/wallet/balances",

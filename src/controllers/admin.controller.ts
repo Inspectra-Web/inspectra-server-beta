@@ -55,6 +55,7 @@ import {
   resolveSubscription,
   syncHiddenListings,
 } from "../services/subscription.service.js";
+import { buildStatement } from "../services/statement.service.js";
 import { sendAuthCookie } from "../services/token.service.js";
 import {
   listDisputesSchema,
@@ -78,6 +79,7 @@ import type { LoginInput } from "../validators/auth.validator.js";
 import { inspectionIdSchema } from "../validators/inspection.validator.js";
 import {
   listAdminPaymentsSchema,
+  listStatementSchema,
   paymentReferenceSchema,
 } from "../validators/payment.validator.js";
 import type { SetSubscriptionInput } from "../validators/subscription.validator.js";
@@ -1386,6 +1388,18 @@ export const getRealtorWallet = async (req: Request, res: Response): Promise<voi
     status: "success",
     data: { wallet: wallet && { ...publicWallet(wallet), createdAt: wallet.createdAt } },
   });
+};
+
+/** The statement the realtor sees on their own dashboard, read by an admin. */
+export const getRealtorStatement = async (req: Request, res: Response): Promise<void> => {
+  const { id } = userIdSchema.parse(req.params);
+  const query = listStatementSchema.parse(req.query);
+
+  const realtor = await User.findById(id).select("role");
+
+  if (!realtor || realtor.role !== "realtor") throw new AppError("No realtor with that id.", 404);
+
+  res.status(200).json({ status: "success", data: await buildStatement(realtor._id, query) });
 };
 
 // Apart from getRealtorWallet, so a Planbok outage fails the balance and not the address.
