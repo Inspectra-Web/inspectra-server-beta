@@ -96,7 +96,10 @@ export const transfer = async (accountId, idempotencyKey, amount, { type: destin
  * sending, and on every sweep after.
  */
 export const findTransfer = async (accountId, key) => {
-    const { items } = await planbok(`/virtual-accounts/${accountId}/transactions?limit=50`);
+    // The list is `data` itself, not `data.items` (read off the live reply, 2026-12-08).
+    const items = await planbok(`/virtual-accounts/${accountId}/transactions?limit=50`);
+    if (!Array.isArray(items))
+        throw new AppError("Planbok sent no transaction list.", 502);
     const found = items.find((item) => item.CustomerReference === key);
     if (!found)
         return undefined;
