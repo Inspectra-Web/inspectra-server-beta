@@ -1,14 +1,16 @@
 import { Schema, model } from "mongoose";
 import validator from "validator";
 export const ENROLLMENT_STATUSES = ["pending", "paid", "completed"];
-/** INSPECTRA's share of the course price; Flutterwave's fees come on top, the rest buys tokens. */
-export const INSPECTRA_SHARE = { direct: 0.3, referred: 0.25 };
+/** INSPECTRA's share of the course price, referred or not (18.75% since 2026-12-08; it was
+ *  30%, or 25% when referred, with the fees on top). Flutterwave's and Planbok's fees come
+ *  out of it, so the rest reaches LambaCard whole and buys tokens. */
+export const INSPECTRA_SHARE = 0.1875;
 /** Planbok debits this per transfer, so it comes off what is forwarded to LambaCard. */
 export const PLANBOK_TRANSFER_FEE = 15;
 /** The admin reward from the Planbok balance, for courses paid before rewards existed. */
 export const LEGACY_PAYOUT = 10_000;
-/** The lowest price that still leaves a direct course's reward above ₦10,000 (₦14,286). */
-export const MIN_COURSE_PRICE = Math.floor(LEGACY_PAYOUT / (1 - INSPECTRA_SHARE.direct)) + 1;
+/** The lowest price that still leaves a course's reward above ₦10,000 (₦12,308). */
+export const MIN_COURSE_PRICE = Math.floor(LEGACY_PAYOUT / (1 - INSPECTRA_SHARE)) + 1;
 /** Every incentive transfer is filed under this prefix, which is how the webhook tells them apart. */
 export const INCENTIVE_REFERENCE_PREFIX = "INS-LBT-";
 export const INCENTIVE_STATUSES = [

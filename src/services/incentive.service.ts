@@ -18,7 +18,6 @@ import Wallet from "../models/wallet.model.js";
 import {
   createTransfer,
   getTransfer,
-  getTransferFee,
   TransferRejected,
   type FlwTransaction,
   type FlwTransfer,
@@ -45,52 +44,35 @@ import { findTransfer, getBalance, PlanbokRefused, toKobo, transfer } from "./pl
 const toNaira = (kobo: number) => kobo / 100;
 
 /**
- * INSPECTRA's share is fixed when the payment is claimed: 30% of the price, 25% when a
- * realtor referred the buyer. The transfer fee is not known yet, so the amount is not.
+ * INSPECTRA's share is fixed when the payment is claimed: 18.75% of the price, referred or
+ * not, out of which every fee is paid.
  */
 export const incentiveFor = (enrollment: EnrollmentDoc, flw: FlwTransaction): IIncentive => {
-  const share = enrollment.referral ? INSPECTRA_SHARE.referred : INSPECTRA_SHARE.direct;
-
   return {
     status: "due",
-    kept: toNaira(Math.round(toKobo(enrollment.amount) * share)),
+    kept: toNaira(Math.round(toKobo(enrollment.amount) * INSPECTRA_SHARE)),
     ...(typeof flw.app_fee === "number" && { collectionFee: flw.app_fee }),
     funding: { reference: "", attempts: 0 },
   };
 };
 
 /**
- * What Flutterwave sends to Planbok: the price, less INSPECTRA's share, the collection fee
- * and the transfer fee, which Flutterwave debits on top. An amount already fixed (a retry,
- * or a row from before the shares) is sent again as it is. Null when it cannot be worked
- * out: never guessed.
+ * What Flutterwave sends to Planbok: the price less INSPECTRA's share, plus Planbok's fee,
+ * so LambaCard receives exactly the price less the share. Every fee (Flutterwave's
+ * collection and transfer fees, Planbok's) comes out of the share. An amount already fixed
+ * (a retry, or a row from before) is sent again as it is.
  */
-const fundingAmount = async (row: EnrollmentDoc): Promise<{ amount: number; transferFee?: number } | null> => {
+const fundingAmount = (row: EnrollmentDoc): { amount: number } | null => {
   const incentive = row.incentive!;
   if (incentive.amount) return { amount: incentive.amount };
 
-  if (incentive.kept === undefined || incentive.collectionFee === undefined) {
-    console.error(`Incentive for ${row.reference} waits: its share or Flutterwave's fee was not recorded.`);
+  if (incentive.kept === undefined) {
+    console.error(`Incentive for ${row.reference} waits: its share was not recorded.`);
     return null;
   }
 
-  const budget = toKobo(row.amount) - toKobo(incentive.kept) - toKobo(incentive.collectionFee);
-
-  let fee: number;
-  try {
-    fee = await getTransferFee(toNaira(budget));
-  } catch (error) {
-    console.error(`Incentive for ${row.reference} waits on the transfer fee: ${(error as Error).message}`);
-    return null;
-  }
-
-  const amount = budget - Math.ceil(fee * 100);
-  if (amount <= PLANBOK_TRANSFER_FEE * 100) {
-    console.error(`Incentive for ${row.reference} leaves nothing to forward: check the course price.`);
-    return null;
-  }
-
-  return { amount: toNaira(amount), transferFee: toNaira(Math.ceil(fee * 100)) };
+  const amount = toKobo(row.amount) - toKobo(incentive.kept) + PLANBOK_TRANSFER_FEE * 100;
+  return { amount: toNaira(amount) };
 };
 
 export const startIncentive = async (id: Types.ObjectId): Promise<boolean> => {
@@ -104,7 +86,7 @@ export const startIncentive = async (id: Types.ObjectId): Promise<boolean> => {
   const current = await Enrollment.findOne({ _id: id, "incentive.status": "due" }).select("incentive amount reference");
   if (!current?.incentive) return false;
 
-  const funded = await fundingAmount(current);
+  const funded = fundingAmount(current);
   if (!funded) return false;
 
   const { attempts } = current.incentive.funding;
@@ -124,7 +106,6 @@ export const startIncentive = async (id: Types.ObjectId): Promise<boolean> => {
         "incentive.status": "funding",
         "incentive.funding.reference": reference,
         "incentive.amount": funded.amount,
-        ...(funded.transferFee !== undefined && { "incentive.transferFee": funded.transferFee }),
       },
       $inc: { "incentive.funding.attempts": 1 },
     },
