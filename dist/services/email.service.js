@@ -116,7 +116,7 @@ export const sendFounderNote = (realtor) => notify(realtor.email, async () => {
     const firstName = displayName(realtor.fullname).split(" ")[0];
     await sendEmail({
         to: realtor.email,
-        sender: "Okoro Franklin",
+        sender: "Welcome to Inspectra",
         subject: "Why we built INSPECTRA, and where you fit in",
         ...layout({
             eyebrow: "From the founder",

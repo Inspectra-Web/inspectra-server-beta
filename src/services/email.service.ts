@@ -176,7 +176,7 @@ export const sendFounderNote = (realtor: {
 
     await sendEmail({
       to: realtor.email,
-      sender: "Okoro Franklin",
+      sender: "Welcome to Inspectra",
       subject: "Why we built INSPECTRA, and where you fit in",
       ...layout({
         eyebrow: "From the founder",
