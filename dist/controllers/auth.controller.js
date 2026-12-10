@@ -3,7 +3,7 @@ import envConfig from "../config/env.config.js";
 import AppError from "../error/app.error.js";
 import Enrollment from "../models/enrollment.model.js";
 import User, { hashToken, publicUser } from "../models/user.model.js";
-import { sendPasswordChanged, sendRealtorJoined, sendResetEmail, sendVerifyEmail, sendWelcome, } from "../services/email.service.js";
+import { sendFounderNote, sendPasswordChanged, sendRealtorJoined, sendResetEmail, sendVerifyEmail, sendWelcome, } from "../services/email.service.js";
 import { enrollmentByInvite } from "../services/course.service.js";
 import { ensureProfile } from "../services/profile.service.js";
 import { cookieOptions, sendAuthCookie } from "../services/token.service.js";
@@ -88,8 +88,10 @@ export const verifyEmail = async (req, res) => {
     user.emailVerifyToken = undefined;
     user.emailVerifyExpires = undefined;
     await user.save({ validateBeforeSave: false });
-    if (user.role !== "admin")
-        sendWelcome(user.email, user.role);
+    if (user.role === "realtor")
+        sendFounderNote({ id: user._id, email: user.email, fullname: user.fullname });
+    else if (user.role === "seeker")
+        sendWelcome(user.email);
     res.status(200).json({
         status: "success",
         message: "Email verified. You can now log in.",

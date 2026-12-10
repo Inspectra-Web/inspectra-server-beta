@@ -1,13 +1,16 @@
+import { trusted } from "mongoose";
 import { Resend } from "resend";
 import envConfig from "../config/env.config.js";
 import AppError from "../error/app.error.js";
+import Course from "../models/course.model.js";
+import Enrollment from "../models/enrollment.model.js";
 import User from "../models/user.model.js";
-import { button, heading, layout, lead, list, note, quote, rows, slip, } from "../templates/email.template.js";
+import { button, feature, heading, label, layout, lead, list, note, prose, quote, rows, signature, slip, } from "../templates/email.template.js";
 const resend = new Resend(envConfig.RESEND_API_KEY);
 /** The SDK reports failures in `error` rather than throwing, so raise it here. */
-const sendEmail = async ({ to, subject, html, text }) => {
+const sendEmail = async ({ to, subject, html, text, sender = "INSPECTRA" }) => {
     const { error } = await resend.emails.send({
-        from: `INSPECTRA <${envConfig.RESEND_EMAIL}>`,
+        from: `${sender} <${envConfig.RESEND_EMAIL}>`,
         to,
         subject,
         html,
@@ -54,32 +57,129 @@ export const sendResetEmail = (to, url) => sendEmail({
     }),
 });
 /**
- * After the address is confirmed, so it only reaches someone who can sign in. A
- * realtor's next step is the identity check that stands between them and a listing;
- * a seeker's is the requests they filed for the waitlist.
+ * After the address is confirmed, so it only reaches someone who can sign in. A seeker's
+ * next step is the requests they filed for the waitlist. Realtors get the founder's note.
  */
-export const sendWelcome = (to, role) => notify(to, () => sendEmail({
+export const sendWelcome = (to) => notify(to, () => sendEmail({
     to,
     subject: "Welcome to INSPECTRA",
     ...layout({
         eyebrow: "Account",
-        preheader: role === "realtor"
-            ? "Your email is confirmed. Verify your identity to start listing."
-            : "Your email is confirmed. You're on the waitlist for verified homes.",
+        preheader: "Your email is confirmed. You're on the waitlist for verified homes.",
         reason: ACCOUNT_REASON,
-        blocks: role === "realtor"
-            ? [
-                heading("Welcome to INSPECTRA"),
-                lead("Your email is confirmed. Before you can list, complete your profile and verify your identity with your NIN and BVN. Buyers see that check on every listing you post."),
-                button("Verify your identity", `${envConfig.CLIENT_URL}/realtor/verification`),
-            ]
-            : [
-                heading("Welcome to INSPECTRA"),
-                lead("Your email is confirmed, so your property requests are active. We'll let you know when verified homes that match them go live."),
-                button("View your requests", `${envConfig.CLIENT_URL}/dashboard/requests`),
-            ],
+        blocks: [
+            heading("Welcome to INSPECTRA"),
+            lead("Your email is confirmed, so your property requests are active. We'll let you know when verified homes that match them go live."),
+            button("View your requests", `${envConfig.CLIENT_URL}/dashboard/requests`),
+        ],
     }),
 }));
+/** The course card, for a realtor who can buy it: it is on sale and they have not paid. */
+const courseOffer = async (realtor) => {
+    const course = await Course.findOne().select("price status");
+    if (!course || course.status !== "published")
+        return [];
+    const owned = await Enrollment.exists({
+        $or: [{ registeredUser: realtor.id }, { email: realtor.email }],
+        // trusted(): db.config sets sanitizeFilter, which would wrap this $in in $eq.
+        status: trusted({ $in: ["paid", "completed"] }),
+    });
+    if (owned)
+        return [];
+    return [
+        prose([
+            "To help you stand out from day one, we built a masterclass for realtors on INSPECTRA. It shows you how to turn an ordinary walkthrough into a video buyers stop scrolling for, using AI, and explains the digital assets your rewards are paid in.",
+        ]),
+        feature({
+            look: "night",
+            eyebrow: "AI + blockchain masterclass",
+            tag: naira.format(course.price),
+            title: "Turn Your Listings Into Videos That Sell As A Professional Realtor",
+            detail: "Buying it also earns you a token reward, sent straight to your wallet.",
+            points: [
+                "Advanced AI storytelling for property videos",
+                "Blockchain and digital assets, in plain language",
+                "A reward in dollars on every deal you close",
+                "Watch on your phone or laptop",
+            ],
+            action: { label: "Get the masterclass", url: `${envConfig.CLIENT_URL}/course#enrol` },
+        }),
+    ];
+};
+/**
+ * The realtor's welcome, as a letter from the founder, sent the moment their address is
+ * confirmed. It says why INSPECTRA exists and what it does for them, then points them at
+ * the profile and identity steps. The course card drops out once they own the course.
+ */
+export const sendFounderNote = (realtor) => notify(realtor.email, async () => {
+    const site = envConfig.CLIENT_URL;
+    const firstName = displayName(realtor.fullname).split(" ")[0];
+    await sendEmail({
+        to: realtor.email,
+        sender: "Okoro Franklin",
+        subject: "Why we built INSPECTRA, and where you fit in",
+        ...layout({
+            eyebrow: "From the founder",
+            preheader: "Why INSPECTRA exists, and why realtors like you are at the heart of it.",
+            reason: "You're getting this because you signed up as a realtor on INSPECTRA.",
+            blocks: [
+                heading("Why we built INSPECTRA, and where you fit in"),
+                prose([
+                    `Dear ${firstName},`,
+                    "Thank you for joining INSPECTRA. Before you dive into your dashboard, we want to tell you why this platform exists, because it was built with you in mind.",
+                    "Every good realtor in Nigeria knows this frustration. You do honest work, yet you're judged by the worst of the market: the fake agents, the forged C of O, the same plot sold to three buyers. Buyers have learnt to trust no one, so you spend half your energy proving you're not one of them.",
+                    "INSPECTRA exists to change that.",
+                ]),
+                quote("Our mission", "Move trust from the salesperson to the asset."),
+                prose([
+                    "We check a property's documents before it goes live, and we verify every realtor's identity before they can list. When the proof sits on the listing, a buyer no longer gambles on a stranger's word, and the realtors who meet that bar stop being strangers.",
+                    "Our vision is a Nigerian property market where a verified home means exactly that, and where the professionals who earn trust are the ones who win the business.",
+                ]),
+                label("What that means for you"),
+                list("", [
+                    {
+                        name: "Buyers who already trust you",
+                        detail: "Your Verified badge sits on your profile and every listing you post, so you start each conversation a step ahead.",
+                    },
+                    {
+                        name: "Paid for your time",
+                        detail: "Buyers pay for a viewing upfront. We hold the fee until the inspection happens, then send it to your own NGN account. No more wasted trips for people who never show up.",
+                    },
+                    {
+                        name: "Serious leads, not noise",
+                        detail: "Buyers reach out on listings they can trust, so the people who contact you are ready to move.",
+                    },
+                    {
+                        name: "Rewards that grow with you",
+                        detail: "Earn commissions on the sales, rentals and short-lets you close, each with token rewards on top. You also earn tokens in your own wallet from our masterclass and from the realtors you refer.",
+                    },
+                    {
+                        name: "A fair field",
+                        detail: "Everyone meets the same bar to list. Your reputation is built on what you deliver, not on how loudly you advertise.",
+                    },
+                ], "verified"),
+                ...(await courseOffer(realtor)),
+                prose([
+                    "We're early, and that's the exciting part. The realtors who join now shape what INSPECTRA becomes, so tell us what would make it better for you.",
+                    "Your first move is to finish your profile and verify your identity. It takes a few minutes, and it's what puts you in front of buyers.",
+                ]),
+                button("Finish setting up", `${site}/realtor/account?tab=settings`),
+                signature({
+                    name: "Okoro Franklin",
+                    role: "Founder, INSPECTRA",
+                    photo: `${site}/email/founder.jpg`,
+                }),
+                feature({
+                    look: "whatsapp",
+                    eyebrow: "P.S.",
+                    title: "Come say hello in our realtor community",
+                    detail: "Meet other INSPECTRA realtors, swap leads and hear about what we're building first.",
+                    action: { label: "Join the WhatsApp community", url: envConfig.WHATSAPP_COMMUNITY_URL },
+                }),
+            ],
+        }),
+    });
+});
 /**
  * Either way the password changed, from settings or through a reset link. The one
  * person who needs this is the owner who did not do it, so it says what to do then.

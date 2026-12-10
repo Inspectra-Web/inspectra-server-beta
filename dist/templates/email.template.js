@@ -21,6 +21,7 @@ const TONES = {
     disputed: "#C2410C",
     neutral: "#55636F",
 };
+const WHATSAPP = { green: "#25D366", deep: "#128C4A", tint: "#EEFBF3", line: "#BFEBD0" };
 const DISPLAY = "'Bricolage Grotesque','Segoe UI',Helvetica,Arial,sans-serif";
 const BODY = "'DM Sans','Segoe UI',Helvetica,Arial,sans-serif";
 /** Names, messages and reviewer notes are user input: everything interpolated passes here. */
@@ -85,7 +86,7 @@ export const quote = (label, body) => ({
 });
 /** Named items that each need attention, such as the documents a reviewer flagged. */
 export const list = (label, items, tone) => ({
-    html: row(`<p class="t-faint" style="margin:0 0 4px;font-family:${BODY};font-size:11px;line-height:1.4;letter-spacing:0.12em;text-transform:uppercase;color:${C.faint};">${escape(label)}</p>
+    html: row(`${label ? `<p class="t-faint" style="margin:0 0 4px;font-family:${BODY};font-size:11px;line-height:1.4;letter-spacing:0.12em;text-transform:uppercase;color:${C.faint};">${escape(label)}</p>` : ""}
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
       ${items
         .map((item) => `<tr>
@@ -97,7 +98,7 @@ export const list = (label, items, tone) => ({
       </tr>`)
         .join("")}
     </table>`, 20),
-    text: `${label}:\n${items.map((item) => `- ${item.name}: ${item.detail}`).join("\n")}`,
+    text: [...(label ? [`${label}:`] : []), ...items.map((item) => `- ${item.name}: ${item.detail}`)].join("\n"),
 });
 /** Label and value pairs, such as the lines of a receipt. */
 export const rows = (pairs) => ({
@@ -111,6 +112,134 @@ export const rows = (pairs) => ({
     </table>`, 20),
     text: pairs.map(([label, value]) => `${label}: ${value}`).join("\n"),
 });
+/** A short uppercase label that opens a section of a longer email. */
+export const label = (value) => ({
+    html: row(`<p class="t-faint" style="margin:0;font-family:${BODY};font-size:11px;line-height:1.4;font-weight:700;letter-spacing:0.14em;text-transform:uppercase;color:${C.faint};">${escape(value)}</p>`, 32),
+    text: value.toUpperCase(),
+});
+/** Letter paragraphs in the reading colour, for an email written by a person. */
+export const prose = (paragraphs) => ({
+    html: paragraphs
+        .map((paragraph, index) => row(`<p class="t-ink" style="margin:0;font-family:${BODY};font-size:16px;line-height:1.75;color:#24323D;">${multiline(paragraph)}</p>`, index ? 16 : 20))
+        .join(""),
+    text: paragraphs.join("\n\n"),
+});
+/** The sign-off of a personal note: the closing line, then the face and name behind it. */
+export const signature = ({ name, role, photo, signoff = "Welcome aboard," }) => ({
+    html: row(`<p class="t-ink" style="margin:0 0 14px;font-family:${BODY};font-size:16px;line-height:1.6;color:#24323D;">${escape(signoff)}</p>
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+      <tr>
+        ${photo ? `<td valign="middle" width="64" style="width:64px;padding:0 14px 0 0;"><img src="${escape(photo)}" width="56" height="56" alt="${escape(name)}" style="display:block;width:56px;height:56px;border-radius:56px;object-fit:cover;border:2px solid ${C.brand};"></td>` : ""}
+        <td valign="middle">
+          <p class="t-ink" style="margin:0;font-family:${DISPLAY};font-size:22px;line-height:1.2;font-weight:700;letter-spacing:-0.01em;color:${C.ink};">${escape(name)}</p>
+          <p class="t-faint" style="margin:4px 0 0;font-family:${BODY};font-size:13px;line-height:1.4;letter-spacing:0.04em;color:${C.faint};">${escape(role)}</p>
+        </td>
+      </tr>
+    </table>`, 28),
+    text: `${signoff}\n${name}\n${role}`,
+});
+/** The dark opening panel of a celebratory email: a big line, then what is in it for them. */
+export const hero = ({ eyebrow, title, body, perks = [] }) => {
+    const tiles = perks
+        .map((perk, index) => `<tr><td style="padding:${index ? "8px" : "0"} 0 0;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;border-radius:12px;background:rgba(255,255,255,0.06);border:1px solid rgba(56,212,255,0.22);">
+            <tr><td style="padding:14px 14px 16px;">
+              <p style="margin:0;font-family:${DISPLAY};font-size:15px;line-height:1.3;font-weight:700;color:#FFFFFF;"><span style="color:${C.brandLight};">&#10022;</span>&nbsp;${escape(perk.title)}</p>
+              <p style="margin:4px 0 0;font-family:${BODY};font-size:13px;line-height:1.5;color:#B9C7D3;">${escape(perk.detail)}</p>
+            </td></tr>
+          </table>
+        </td></tr>`)
+        .join("");
+    return {
+        html: row(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;border-radius:16px;background:${C.night};background-image:radial-gradient(90% 120% at 100% 0%,rgba(26,172,240,0.38),rgba(7,20,40,0) 62%),radial-gradient(70% 90% at 0% 100%,rgba(21,101,216,0.30),rgba(7,20,40,0) 60%);">
+        <tr>
+          <td class="hero-pad" style="padding:32px 28px;">
+            <p style="margin:0;font-family:${BODY};font-size:11px;line-height:1.4;font-weight:700;letter-spacing:0.16em;text-transform:uppercase;color:${C.brandLight};">${escape(eyebrow)}</p>
+            <h1 class="hero-title" style="margin:12px 0 0;font-family:${DISPLAY};font-size:34px;line-height:1.1;font-weight:800;letter-spacing:-0.03em;color:#FFFFFF;">${escape(title)}</h1>
+            <p style="margin:14px 0 0;font-family:${BODY};font-size:16px;line-height:1.6;color:#C9D6E0;">${escape(body)}</p>
+            ${tiles ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:22px;">${tiles}</table>` : ""}
+          </td>
+        </tr>
+      </table>`),
+        text: [eyebrow.toUpperCase(), title, body, ...perks.map((perk) => `* ${perk.title}: ${perk.detail}`)].join("\n"),
+    };
+};
+/** Numbered things to do in order, each with its own links to where it is done. */
+export const steps = (items) => ({
+    html: row(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+      ${items
+        .map((item, index) => `<tr>
+        <td width="44" valign="top" style="width:44px;padding:16px 0 0;">
+          <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+            <td align="center" valign="middle" width="30" height="30" class="step-dot" style="width:30px;height:30px;border-radius:30px;background:${C.night};font-family:${DISPLAY};font-size:14px;line-height:30px;font-weight:700;color:${C.brandLight};">${index + 1}</td>
+          </tr></table>
+        </td>
+        <td class="b-line" style="padding:16px 0;${index < items.length - 1 ? `border-bottom:1px solid ${C.line};` : ""}">
+          <p class="t-ink" style="margin:4px 0 0;font-family:${DISPLAY};font-size:17px;line-height:1.35;font-weight:600;color:${C.ink};">${escape(item.title)}</p>
+          <p class="t-muted" style="margin:4px 0 0;font-family:${BODY};font-size:14px;line-height:1.6;color:${C.muted};">${escape(item.detail)}</p>
+          ${item.unlocks ? `<p style="margin:10px 0 0;"><span class="unlock" style="display:inline-block;padding:4px 10px;border-radius:999px;background:#E6F6EF;font-family:${BODY};font-size:12px;line-height:1.4;font-weight:700;color:${TONES.verified};">&#128275;&nbsp;Unlocks: ${escape(item.unlocks)}</span></p>` : ""}
+          ${(item.links ?? []).map((link) => `<p style="margin:8px 0 0;font-family:${BODY};font-size:14px;line-height:1.4;font-weight:600;"><a class="lnk" href="${escape(link.url)}" target="_blank" style="color:${C.link};text-decoration:none;">${escape(link.label)} &rarr;</a></p>`).join("")}
+        </td>
+      </tr>`)
+        .join("")}
+    </table>`, 12),
+    text: items
+        .map((item, index) => [
+        `${index + 1}. ${item.title}`,
+        item.detail,
+        ...(item.unlocks ? [`Unlocks: ${item.unlocks}`] : []),
+        ...(item.links ?? []).map((link) => `${link.label}: ${link.url}`),
+    ].join("\n"))
+        .join("\n\n"),
+});
+/** A card that sells one thing outside the email's main action: a course, a community. */
+export const feature = ({ eyebrow, title, detail, points = [], tag, action, look }) => {
+    const night = look === "night";
+    const accent = night ? C.brandLight : WHATSAPP.deep;
+    const ink = night ? "#FFFFFF" : C.ink;
+    const muted = night ? "#B9C7D3" : C.muted;
+    const inkClass = night ? "" : "t-ink";
+    const mutedClass = night ? "" : "t-muted";
+    const list = points
+        .map((point) => `<tr>
+          <td width="18" valign="top" style="width:18px;padding:7px 0 0;font-size:0;line-height:0;"><span style="display:inline-block;width:6px;height:6px;border-radius:6px;background:${accent};font-size:0;line-height:0;">&nbsp;</span></td>
+          <td class="${mutedClass}" style="padding:2px 0;font-family:${BODY};font-size:14px;line-height:1.5;color:${muted};">${escape(point)}</td>
+        </tr>`)
+        .join("");
+    return {
+        html: row(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="${night ? "" : "wa-card"}" style="border-collapse:separate;border-radius:14px;${night ? `background:${C.night};background-image:radial-gradient(120% 140% at 100% 0%,rgba(26,172,240,0.28),rgba(7,20,40,0) 60%);` : `background:${WHATSAPP.tint};border:1px solid ${WHATSAPP.line};`}">
+        <tr>
+          <td style="padding:24px 24px 26px;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+              <tr>
+                <td valign="top">
+                  <p style="margin:0;font-family:${BODY};font-size:11px;line-height:1.4;font-weight:700;letter-spacing:0.14em;text-transform:uppercase;color:${accent};">${escape(eyebrow)}</p>
+                </td>
+                ${tag ? `<td align="right" valign="top" style="font-family:${DISPLAY};font-size:15px;line-height:1.2;font-weight:700;color:${ink};white-space:nowrap;" class="${inkClass}">${escape(tag)}</td>` : ""}
+              </tr>
+            </table>
+            <p class="${inkClass}" style="margin:10px 0 0;font-family:${DISPLAY};font-size:20px;line-height:1.3;font-weight:700;letter-spacing:-0.01em;color:${ink};">${escape(title)}</p>
+            <p class="${mutedClass}" style="margin:8px 0 0;font-family:${BODY};font-size:14px;line-height:1.6;color:${muted};">${escape(detail)}</p>
+            ${list ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:12px;">${list}</table>` : ""}
+            <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:20px;">
+              <tr>
+                <td align="center" bgcolor="${night ? C.brand : WHATSAPP.green}" style="border-radius:999px;background:${night ? C.brand : WHATSAPP.green};">
+                  <a href="${escape(action.url)}" target="_blank" style="display:inline-block;padding:12px 22px;font-family:${BODY};font-size:14px;line-height:1.2;font-weight:700;color:${C.night};text-decoration:none;border-radius:999px;">${escape(action.label)} &rarr;</a>
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+      </table>`, 16),
+        text: [
+            `${eyebrow}${tag ? ` (${tag})` : ""}`,
+            title,
+            detail,
+            ...points.map((point) => `- ${point}`),
+            `${action.label}: ${action.url}`,
+        ].join("\n"),
+    };
+};
 /** The one action an email asks for, with the raw link under it for clients that block buttons. */
 export const button = (label, url) => ({
     html: `${row(`<table role="presentation" cellpadding="0" cellspacing="0" border="0" class="btn">
@@ -136,6 +265,8 @@ const STYLES = `
     .btn { width:100% !important; }
     .btn-cell a { display:block !important; }
     h1 { font-size:23px !important; }
+    .hero-title { font-size:28px !important; }
+    .hero-pad { padding:26px 20px !important; }
   }
   @media (prefers-color-scheme: dark) {
     .bg-canvas { background:#0B141B !important; }
@@ -146,6 +277,9 @@ const STYLES = `
     .t-muted { color:#93A2AD !important; }
     .t-faint { color:#61717C !important; }
     .slip-body { border-color:#3A4C58 !important; }
+    .wa-card { background:#0F2219 !important; border-color:#1E4A33 !important; }
+    .unlock { background:#0F2A20 !important; color:#4ADE9A !important; }
+    .step-dot { background:${C.brand} !important; color:${C.night} !important; }
     .btn-cell { background:${C.brand} !important; }
     .btn-cell a { color:${C.night} !important; }
     .lnk { color:#7AD4FF !important; }

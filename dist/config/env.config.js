@@ -12,6 +12,7 @@ const envConfig = {
     RESEND_EMAIL: process.env.RESEND_EMAIL,
     RESEND_WEBHOOK_SECRET: process.env.RESEND_WEBHOOK_SECRET,
     SUPPORT_EMAIL: process.env.SUPPORT_EMAIL || "support@inspectraweb.com",
+    WHATSAPP_COMMUNITY_URL: process.env.WHATSAPP_COMMUNITY_URL || "https://chat.whatsapp.com/HtYqyXlWLG2J6hfOrIhdVl",
     CLOUDINARY_API_KEY: process.env.CLOUDINARY_API_KEY,
     CLOUDINARY_API_SECRET: process.env.CLOUDINARY_API_SECRET,
     CLOUDINARY_CLOUD_NAME: process.env.CLOUDINARY_CLOUD_NAME,

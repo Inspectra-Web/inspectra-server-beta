@@ -6,6 +6,7 @@ import AppError from "../error/app.error.js";
 import Enrollment from "../models/enrollment.model.js";
 import User, { hashToken, publicUser } from "../models/user.model.js";
 import {
+  sendFounderNote,
   sendPasswordChanged,
   sendRealtorJoined,
   sendResetEmail,
@@ -136,7 +137,9 @@ export const verifyEmail = async (req: Request, res: Response): Promise<void> =>
 
   await user.save({ validateBeforeSave: false });
 
-  if (user.role !== "admin") sendWelcome(user.email, user.role);
+  if (user.role === "realtor")
+    sendFounderNote({ id: user._id, email: user.email, fullname: user.fullname });
+  else if (user.role === "seeker") sendWelcome(user.email);
 
   res.status(200).json({
     status: "success",
